@@ -4,7 +4,7 @@ Depth that belongs in the brief's story but doesn't fit its 1–2 page shape. Do
 
 ## Organizational hierarchy (future-proofing requirement)
 
-The denomination (Christian Methodist-type structure) governs in levels: **General/Headquarters (national) → Region → District → Zone → Local Assembly**. v1 serves exactly one assembly, but the data model must:
+The denomination (name TBD; "ChM" in the product name means *church management*, not a denomination) governs in levels: **General/Headquarters (national) → Region → District → Zone → Local Assembly**. v1 serves exactly one assembly, but the data model must:
 
 - Stamp every domain record (member, household, group, event, contribution, follow-up, form) with its owning assembly.
 - Represent the assembly inside a parent org-hierarchy table, even if v1 shows no navigation above the assembly.
@@ -25,7 +25,13 @@ Decision: deferred to **Phase 2**, which will require new design work (new scree
 
 ## Competitor landscape (grounding for "What Makes This Different")
 
-_To be filled from research digest (Asoriba, ChurchPlus, others; pricing models, Ghanaian fit, hierarchy support)._
+Research digest 2026-11-20 (web sources; prices approximate, verify before quoting externally):
+
+- **Asoriba** (Ghanaian origin): free trial then subscription; pricing scaled by **number of people in the church** — "thousands of cedis a year for a 1,000-member church" per local press; review sites report complaints about expensive per-user renewals and data getting "stuck" (no public API; export friction). Was acquired by Microsoft (2015); current product health unclear. https://africa.businessinsider.com/tech/asoriba-raises-over-500k-to-bolster-its-church-management-app-in/2zrtt79f , https://www.cio-magazine.net/african-church-tech-asoriba-has-acquisition-by-microsoft/ , https://softwarefinder.com/accounting-software/asoriba/review
+- **ChurchPlus** (ChurchPlus International, big in Ghana): app-first membership app + "Smart" church admin; **free membership app** as the hook; monetized via admin subscription tiers and its own giving/payments rail; mobile-money support in some tiers. Lock-in critique: churches adopt the whole ecosystem (their app, their payment rail). https://www.youtube.com/watch?v=U353GcG9Wq0 , https://churchplus-international.com/
+- **Planning Center / Breeze / ChurchCRM**: USD card billing, no Mobile Money, no Ghanaian addressing conventions; ChurchCRM is free/self-host but dated and zero local support. https://planningcenter.com/ , https://www.churchcrm.io/
+- **Multi-level governance**: no mainstream ChMS models national→region→district→zone→assembly hierarchies. Even Church Answers (large-group-structure leader) tops out at campus level, with diocese/architecture hierarchies an acknowledged gap. https://churchanswers.com/
+- **Pain theme**: per-member subscription + foreign-currency billing + no local payment rails + data held on vendor platforms = recurring Ghanaian small-church pain.
 
 ## Technical constraints already decided
 

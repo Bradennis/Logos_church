@@ -30,6 +30,6 @@ Working product name is "Logos ChM" in docs and code identifiers.
 
 - Kiosk routes (`/kiosk/*`) and public `/give` render OUTSIDE the admin shell — no top nav, different chrome. Members never log in.
 - `/ops` renders dark (`data-theme="dark"`, Space Grotesk); every other admin route stays light, even when an app-wide dark mode later lands.
-- Money figures: tabular-nums, `$ ` prefix with thin space (handoff typography rule).
+- Money figures: tabular-nums, `GH₵ ` prefix with thin space — currency is Ghana cedis (overrides the handoff's `$ ` placeholder prefix; all other handoff typography rules stand).
 
 <!-- /bmad:context -->
