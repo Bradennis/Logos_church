@@ -1,5 +1,5 @@
 <!-- bmad:context -->
-<!-- Verified 2026-11-20 against pre-code baseline (no git yet). Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-11-20 against 60d46d3. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## Logos ChM
 
