@@ -31,6 +31,7 @@ Research digest 2026-11-20 (web sources; prices approximate, verify before quoti
 - **ChurchPlus** (ChurchPlus International, big in Ghana): app-first membership app + "Smart" church admin; **free membership app** as the hook; monetized via admin subscription tiers and its own giving/payments rail; mobile-money support in some tiers. Lock-in critique: churches adopt the whole ecosystem (their app, their payment rail). https://www.youtube.com/watch?v=U353GcG9Wq0 , https://churchplus-international.com/
 - **Planning Center / Breeze / ChurchCRM**: USD card billing, no Mobile Money, no Ghanaian addressing conventions; ChurchCRM is free/self-host but dated and zero local support. https://planningcenter.com/ , https://www.churchcrm.io/
 - **Multi-level governance**: no mainstream ChMS models national→region→district→zone→assembly hierarchies. Even Church Answers (large-group-structure leader) tops out at campus level, with diocese/architecture hierarchies an acknowledged gap. https://churchanswers.com/
+- **ChurchWork/ChurchFlow** (Ghana-focused, newcomer): Free / ~$49 / ~$99 USD per month tiers; markets on transparent Ghana pricing, QR check-in, MoMo positioning; credibility as an established vendor unproven. https://churchwork.io/blog/what-church-management-software-should-cost-in-ghana-a-practical-guide-to-pricing-74d5e9bc/
 - **Pain theme**: per-member subscription + foreign-currency billing + no local payment rails + data held on vendor platforms = recurring Ghanaian small-church pain.
 
 ## Technical constraints already decided
