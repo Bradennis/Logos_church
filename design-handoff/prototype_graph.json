@@ -1,0 +1,1190 @@
+{
+ "flows": [
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Admin App",
+   "start": "Screen \u2014 Dashboard"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Kiosk \u2014 Check-In",
+   "start": "Screen \u2014 Check-In Kiosk"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Kiosk \u2014 Giving",
+   "start": "Screen \u2014 Giving Kiosk"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Online Giving Web",
+   "start": "Screen \u2014 Online Giving"
+  }
+ ],
+ "interactions": [
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "View all 7 \u203a",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Invite \u203a",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Invite \u203a",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Invite \u203a",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Invite \u203a",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Screen \u2014 Dashboard"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "+ Add Person",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Add Person",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Email People",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Message All",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "row",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Person Profile",
+   "delay": null,
+   "screen": "Screen \u2014 People"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "\u2039 People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "+ New note",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Follow-Up",
+   "delay": null,
+   "screen": "Screen \u2014 Person Profile"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "+ Add Gift",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Add Contribution",
+   "delay": null,
+   "screen": "Screen \u2014 Contributions"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "+ New Tag",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Tag",
+   "delay": null,
+   "screen": "Screen \u2014 Tags"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "+ New Group",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Group",
+   "delay": null,
+   "screen": "Screen \u2014 Groups"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "+ Add Event",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Event",
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Open Kiosk Screen \u203a",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": null,
+   "delay": null,
+   "screen": "Screen \u2014 Events"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Forms",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Forms",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "+ New Task",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Follow-Up",
+   "delay": null,
+   "screen": "Screen \u2014 Follow-Ups"
+  },
+  {
+   "on": "Logo",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Dashboard",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Dashboard",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "People",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 People",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Tags",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Tags",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Groups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Groups",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Events",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Events",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Contributions",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Contributions",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "Follow-Ups",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Follow-Ups",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "+ Create Form",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 New Form",
+   "delay": null,
+   "screen": "Screen \u2014 Forms"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Add Person",
+   "delay": null,
+   "screen": "Overlay \u2014 Add Person"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Add Person",
+   "delay": null,
+   "screen": "Overlay \u2014 Add Person"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Add Contribution",
+   "delay": null,
+   "screen": "Overlay \u2014 Add Contribution"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Add Contribution",
+   "delay": null,
+   "screen": "Overlay \u2014 Add Contribution"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Tag",
+   "delay": null,
+   "screen": "Overlay \u2014 New Tag"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Tag",
+   "delay": null,
+   "screen": "Overlay \u2014 New Tag"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Message All",
+   "delay": null,
+   "screen": "Overlay \u2014 Message All"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Message All",
+   "delay": null,
+   "screen": "Overlay \u2014 Message All"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Group",
+   "delay": null,
+   "screen": "Overlay \u2014 New Group"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Group",
+   "delay": null,
+   "screen": "Overlay \u2014 New Group"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Event",
+   "delay": null,
+   "screen": "Overlay \u2014 New Event"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Event",
+   "delay": null,
+   "screen": "Overlay \u2014 New Event"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Follow-Up",
+   "delay": null,
+   "screen": "Overlay \u2014 New Follow-Up"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Follow-Up",
+   "delay": null,
+   "screen": "Overlay \u2014 New Follow-Up"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Form",
+   "delay": null,
+   "screen": "Overlay \u2014 New Form"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 New Form",
+   "delay": null,
+   "screen": "Overlay \u2014 New Form"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Overlay \u2014 Invite to Serve"
+  },
+  {
+   "on": "ov-cta",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Invite to Serve",
+   "delay": null,
+   "screen": "Overlay \u2014 Invite to Serve"
+  },
+  {
+   "on": "fam",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Check-In Success",
+   "delay": null,
+   "screen": "Screen \u2014 Check-In Kiosk"
+  },
+  {
+   "on": "fam",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Check-In Success",
+   "delay": null,
+   "screen": "Screen \u2014 Check-In Kiosk"
+  },
+  {
+   "on": "fam",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Check-In Success",
+   "delay": null,
+   "screen": "Screen \u2014 Check-In Kiosk"
+  },
+  {
+   "on": "give",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Payment Complete",
+   "delay": null,
+   "screen": "Screen \u2014 Giving Kiosk"
+  },
+  {
+   "on": "give",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Payment Complete",
+   "delay": null,
+   "screen": "Screen \u2014 Online Giving"
+  },
+  {
+   "on": "(whole screen)",
+   "trigger": "after-delay",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Check-In Kiosk",
+   "delay": 15000,
+   "screen": "Screen \u2014 Check-In Success"
+  },
+  {
+   "on": "(whole screen)",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Giving Kiosk",
+   "delay": null,
+   "screen": "Screen \u2014 Payment Complete"
+  },
+  {
+   "on": "(whole screen)",
+   "trigger": "after-delay",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Giving Kiosk",
+   "delay": 20000,
+   "screen": "Screen \u2014 Payment Complete"
+  },
+  {
+   "on": "again",
+   "trigger": "click",
+   "action": "navigate-to",
+   "dest": "Screen \u2014 Giving Kiosk",
+   "delay": null,
+   "screen": "Screen \u2014 Payment Complete"
+  },
+  {
+   "on": "collect",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Remind Member",
+   "delay": null,
+   "screen": "Screen \u2014 Ops Center REMIX"
+  },
+  {
+   "on": "collect",
+   "trigger": "click",
+   "action": "open-overlay",
+   "dest": "Overlay \u2014 Call Member",
+   "delay": null,
+   "screen": "Screen \u2014 Ops Center REMIX"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Remind Member",
+   "delay": null,
+   "screen": "Overlay \u2014 Remind Member"
+  },
+  {
+   "on": "ov-send",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Remind Member",
+   "delay": null,
+   "screen": "Overlay \u2014 Remind Member"
+  },
+  {
+   "on": "ov-cancel",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Call Member",
+   "delay": null,
+   "screen": "Overlay \u2014 Call Member"
+  },
+  {
+   "on": "ov-called",
+   "trigger": "click",
+   "action": "close-overlay",
+   "dest": "Overlay \u2014 Call Member",
+   "delay": null,
+   "screen": "Overlay \u2014 Call Member"
+  }
+ ],
+ "boards": [
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Dashboard",
+   "id": "59063878-f138-80c2-8008-f85625c16d6b"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 People",
+   "id": "59063878-f138-80c2-8008-f85632d017fa"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Person Profile",
+   "id": "59063878-f138-80c2-8008-f85756a0483a"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Contributions",
+   "id": "59063878-f138-80c2-8008-f8576194044a"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Tags",
+   "id": "678ee065-49f4-809c-8008-f876aca69c73"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Groups",
+   "id": "678ee065-49f4-809c-8008-f876c2dde97e"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Events",
+   "id": "678ee065-49f4-809c-8008-f876de32cf93"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Follow-Ups",
+   "id": "678ee065-49f4-809c-8008-f876e874a452"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Screen \u2014 Forms",
+   "id": "678ee065-49f4-809c-8008-f876f6098f24"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 Add Person",
+   "id": "f7c78bc1-c099-80c4-8008-f99b5ae9d9d4"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 Add Contribution",
+   "id": "f7c78bc1-c099-80c4-8008-f99b5fae87cf"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 New Tag",
+   "id": "f7c78bc1-c099-80c4-8008-f99b6401a898"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 Message All",
+   "id": "f7c78bc1-c099-80c4-8008-f99b668a4790"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 New Group",
+   "id": "f7c78bc1-c099-80c4-8008-f99b85539f6c"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 New Event",
+   "id": "f7c78bc1-c099-80c4-8008-f99b887b4835"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 New Follow-Up",
+   "id": "f7c78bc1-c099-80c4-8008-f99b8b8fa95a"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 New Form",
+   "id": "f7c78bc1-c099-80c4-8008-f99b8f677545"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Admin",
+   "name": "Overlay \u2014 Invite to Serve",
+   "id": "f7c78bc1-c099-80c4-8008-f99b9234176d"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Screen \u2014 Check-In Kiosk",
+   "id": "59063878-f138-80c2-8008-f85838730543"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Screen \u2014 Giving Kiosk",
+   "id": "59063878-f138-80c2-8008-f8583c65f4bf"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Screen \u2014 Online Giving",
+   "id": "59063878-f138-80c2-8008-f8583f17bfe3"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Screen \u2014 Check-In Success",
+   "id": "59063878-f138-80c2-8008-f86d266f08ec"
+  },
+  {
+   "page": "\ud83d\udcf1 Screens \u2014 Kiosk & Giving",
+   "name": "Screen \u2014 Payment Complete",
+   "id": "59063878-f138-80c2-8008-f86d27489b18"
+  },
+  {
+   "page": "\ud83d\ude80 Crazy Remix",
+   "name": "Screen \u2014 Ops Center REMIX",
+   "id": "59063878-f138-80c2-8008-f858dfe043b0"
+  },
+  {
+   "page": "\ud83d\ude80 Crazy Remix",
+   "name": "Overlay \u2014 Remind Member",
+   "id": "678ee065-49f4-809c-8008-f87720fcac4b"
+  },
+  {
+   "page": "\ud83d\ude80 Crazy Remix",
+   "name": "Overlay \u2014 Call Member",
+   "id": "678ee065-49f4-809c-8008-f87722131df7"
+  }
+ ]
+}

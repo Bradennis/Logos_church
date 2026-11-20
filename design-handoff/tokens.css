@@ -1,0 +1,40 @@
+/* ChMS design tokens — generated from Penpot library, 2026-11-20 */
+:root {
+  --color-page: #E9EFF7;
+  --color-card: #F0F6FC;
+  --color-frost-100: #E4ECF5;
+  --color-frost-200: #DCE5F0;
+  --color-frost-300: #DCE5F0;
+  --color-line: #D3DDEB;
+  --color-ink-900: #1B2029;
+  --color-ink-600: #5B6572;
+  --color-ink-400: #8791A0;
+  --color-indigo-900: #211C4F;
+  --color-indigo-700: #2E3594;
+  --color-indigo-500: #3E4BB4;
+  --color-indigo-200: #A8A0D6;
+  --color-gold: #D9A22B;
+  --color-amber: #E4B33C;
+  --color-jade: #8FBF8A;
+  --color-success: #4E9F6B;
+  --color-warning: #E4B33C;
+  --color-danger: #B0472F;
+  --font-ui: 'Sora', sans-serif;
+  --font-mono-numbers: 'Sora', sans-serif;
+  --radius-card: 12px; --radius-control: 10px; --radius-pill: 999px;
+  --topbar-h: 64px; --content-max: 1440px;
+}
+[data-theme="dark"] {
+  --color-page: #0A0C12;
+  --color-card: #151A24;
+  --color-line: #232A38;
+  --color-ink-900: #F2F5FA;
+  --color-ink-600: #B9C2D0;
+  --color-ink-400: #7A8496;
+  --color-accent-lime: #C6FF3D;
+  --color-accent-violet: #8B7BFF;
+  --color-success: #3DFFA8;
+  --color-warning: #FFD23D;
+  --color-danger: #FF5D4D;
+  --font-ui: 'Space Grotesk', sans-serif;
+}

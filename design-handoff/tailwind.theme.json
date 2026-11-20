@@ -1,0 +1,244 @@
+{
+  "theme": {
+    "extend": {
+      "colors": {
+        "page": "#E9EFF7",
+        "card": "#F0F6FC",
+        "frost-100": "#E4ECF5",
+        "frost-200": "#DCE5F0",
+        "frost-300": "#DCE5F0",
+        "line": "#D3DDEB",
+        "ink-900": "#1B2029",
+        "ink-600": "#5B6572",
+        "ink-400": "#8791A0",
+        "indigo-900": "#211C4F",
+        "indigo-700": "#2E3594",
+        "indigo-500": "#3E4BB4",
+        "indigo-200": "#A8A0D6",
+        "gold": "#D9A22B",
+        "amber": "#E4B33C",
+        "jade": "#8FBF8A",
+        "success": "#4E9F6B",
+        "warning": "#E4B33C",
+        "danger": "#B0472F"
+      },
+      "darkColors": {
+        "page": "#0A0C12",
+        "card": "#151A24",
+        "line": "#232A38",
+        "ink-900": "#F2F5FA",
+        "ink-600": "#B9C2D0",
+        "ink-400": "#7A8496",
+        "accent-lime": "#C6FF3D",
+        "accent-violet": "#8B7BFF",
+        "success": "#3DFFA8",
+        "warning": "#FFD23D",
+        "danger": "#FF5D4D"
+      },
+      "fontFamily": {
+        "ui": [
+          "Sora",
+          "sans-serif"
+        ],
+        "ops": [
+          "Space Grotesk",
+          "sans-serif"
+        ]
+      },
+      "borderRadius": {
+        "card": "12px",
+        "control": "10px",
+        "pill": "999px"
+      }
+    }
+  },
+  "fonts": {
+    "google": [
+      "Sora",
+      "Space Grotesk"
+    ]
+  },
+  "colors_raw": [
+    {
+      "path": "text",
+      "name": "ink-400",
+      "color": "#8791A0"
+    },
+    {
+      "path": "dark",
+      "name": "night-muted",
+      "color": "#B9C2D0"
+    },
+    {
+      "path": "dark",
+      "name": "night-line",
+      "color": "#232A38"
+    },
+    {
+      "path": "dark",
+      "name": "night-bg",
+      "color": "#0A0C12"
+    },
+    {
+      "path": "state",
+      "name": "danger",
+      "color": "#B0472F"
+    },
+    {
+      "path": "surface",
+      "name": "frost-300",
+      "color": "#DCE5F0"
+    },
+    {
+      "path": "surface",
+      "name": "page-frost",
+      "color": "#E9EFF7"
+    },
+    {
+      "path": "dark",
+      "name": "night-text",
+      "color": "#F2F5FA"
+    },
+    {
+      "path": "brand",
+      "name": "indigo-700",
+      "color": "#2E3594"
+    },
+    {
+      "path": "brand",
+      "name": "jade",
+      "color": "#8FBF8A"
+    },
+    {
+      "path": "brand",
+      "name": "amber",
+      "color": "#E4B33C"
+    },
+    {
+      "path": "surface",
+      "name": "line",
+      "color": "#D3DDEB"
+    },
+    {
+      "path": "state",
+      "name": "success",
+      "color": "#4E9F6B"
+    },
+    {
+      "path": "brand",
+      "name": "indigo-900",
+      "color": "#211C4F"
+    },
+    {
+      "path": "brand",
+      "name": "indigo-500",
+      "color": "#3E4BB4"
+    },
+    {
+      "path": "text",
+      "name": "ink-900",
+      "color": "#1B2029"
+    },
+    {
+      "path": "text",
+      "name": "ink-600",
+      "color": "#5B6572"
+    },
+    {
+      "path": "dark",
+      "name": "night-surface",
+      "color": "#151A24"
+    },
+    {
+      "path": "state",
+      "name": "warning",
+      "color": "#E4B33C"
+    },
+    {
+      "path": "brand",
+      "name": "gold",
+      "color": "#D9A22B"
+    },
+    {
+      "path": "surface",
+      "name": "frost-100",
+      "color": "#E4ECF5"
+    },
+    {
+      "path": "accent",
+      "name": "lime",
+      "color": "#C6FF3D"
+    },
+    {
+      "path": "accent",
+      "name": "violet",
+      "color": "#8B7BFF"
+    },
+    {
+      "path": "surface",
+      "name": "crystal",
+      "color": "#F0F6FC"
+    },
+    {
+      "path": "brand",
+      "name": "indigo-800",
+      "color": "#2A2560"
+    },
+    {
+      "path": "surface",
+      "name": "frost-200",
+      "color": "#DCE5F0"
+    }
+  ],
+  "typographies": [
+    {
+      "name": "xl",
+      "family": "Sora",
+      "size": "32",
+      "weight": "700",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "lg",
+      "family": "Sora",
+      "size": "24",
+      "weight": "700",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "md",
+      "family": "Sora",
+      "size": "20",
+      "weight": "600",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "lg",
+      "family": "Sora",
+      "size": "16",
+      "weight": "400",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "md",
+      "family": "Sora",
+      "size": "14",
+      "weight": "400",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "sm",
+      "family": "Sora",
+      "size": "12",
+      "weight": "600",
+      "lineHeight": "1.4"
+    },
+    {
+      "name": "lg",
+      "family": "Sora",
+      "size": "28",
+      "weight": "700",
+      "lineHeight": "1.4"
+    }
+  ]
+}
