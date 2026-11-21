@@ -1,8 +1,8 @@
 ---
 title: "Product Brief: Logos ChM"
-status: draft
+status: approved
 created: 2026-11-20
-updated: 2026-11-20
+updated: 2026-11-21
 ---
 
 # Product Brief: Logos ChM
@@ -23,7 +23,7 @@ One local assembly is the customer for version 1. The denomination's national �
 - **Welfare giving is tracked by hand, per member, pledged vs paid** — the ledger everyone relies on for reminders is the one most likely to be wrong, and reconciliation happens (if at all) long after Sunday.
 - **Follow-up runs on memory.** A visitor's card, a member's care request, a baptism-in-progress: without a shared task list, they live in one person's head and die there.
 - **Sunday operations are paper every week**: attendance counted by eye, serving rota by phone calls, giving tallied on tissue paper.
-- **Commercial alternatives don't fit.** Asoriba-style pricing charges per registered member — a 1,000-member church pays subscription for people who would never log in; foreign tools bill in dollars with card-only payment and no Mobile Money; none of them understand a denomination with regional, district and zonal tiers above the local church; all of them hold the church's own records on someone else's platform.
+- **Commercial alternatives don't fit.** Pricing scales with church size while the service stays opaque or foreign: Asoriba goes quote-only above 50 members; ChurchPlus publishes tiers in Nigerian naira (up to ₦15,000/mo for 2,000 members); US tools bill USD on cards with no Mobile Money anywhere in the picture. None of them understand a denomination with regional, district and zonal tiers above the local church — they stop at two-level branch management. And all of them hold the church's own records on someone else's platform.
 
 ## The Solution
 
@@ -42,8 +42,8 @@ Staff are the only users. Training is a day, not a course.
 ## What Makes This Different
 
 - **Ownership, honestly stated.** The church owns the code and the database. No per-member subscription; running costs are hosting and message credits, not a vendor's pricing page. (Not zero-dependency: the app runs on standard cloud hosting — but the data exports and the code belong to the church.)
-- **Built for this denomination's shape.** Every record belongs to an assembly, and assemblies sit inside the real governance hierarchy — the one thing no off-the-shelf ChMS models.
-- **Staff-only by conviction.** Competitors sell apps to members and charge per head. This charges for nothing per head: members interact through kiosks, cards and forms; staff do the rest.
+- **Built for this denomination's shape.** Every record belongs to an assembly, and assemblies sit inside the real governance hierarchy — national to region to district to zone. No established product models this; a wave of new Ghanaian tools is starting to gesture at regional oversight, so this window is real but won't stay open forever.
+- **Staff-only by conviction.** Competitors sell apps to members and price by membership size. This charges for nothing per head: members interact through kiosks, cards and forms; staff do the rest.
 - **A finished design already exists.** A complete, reviewed visual system — screens, interactions, two themes — means no design drift and a hard acceptance bar: the built app must match it.
 - **Built at the speed of one committed developer who knows the customer.** The customer is the developer's own assembly; feedback is a corridor conversation.
 
