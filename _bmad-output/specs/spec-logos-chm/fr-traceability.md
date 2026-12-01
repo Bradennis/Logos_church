@@ -87,3 +87,7 @@ OQ-1 ⛔ flat role → Constraint. OQ-2 SMS rail → Open Question (blocks messa
 ## Wrapper-only content (PRD material intentionally not carried)
 
 Narrative user journeys UJ-1..UJ-6 (their load-bearing guarantees are inside CAP-2/10/13/14/16/17 and Success signal), feature "Description" prose, §2 persona detail, research narrative (its economics are in CG-2 constraint + CAP-19 rail rules).
+
+## Spec additions after PRD freeze
+
+CAP-26 Member support records + CAP-16 monthly welfare breakdown — owner scope addition 2026-12-01 (no PRD FR; spec memlog is the source of record). Lands Epic 6 of the epics run as FR-44/FR-45 inventory lines.

@@ -67,7 +67,7 @@ A ~2,400-member Ghanaian assembly runs on paper: registers, welfare notebooks, a
   - **success:** unconfirmed amounts never count as paid or in confirmed totals; state visible + filterable, KPIs separate recorded vs confirmed; each confirmation attributed; staff-recorded cash starts Confirmed, MoMo/cheque start Unconfirmed.
 - **CAP-16** Welfare Ledger (pledged vs paid)
   - **intent:** The system keeps per-Member Welfare accounts — pledged, paid, balance, shortfall — answerable in seconds when a family asks at the desk.
-  - **success:** a row shows pledged, paid, balance, last payment date/method summing exactly to Contribution records; "who is in shortfall" is a sorted/filtered view; migration opening balances enter labeled migration-origin, dated, individually treasurer-attested.
+  - **success:** a row shows pledged, paid, balance, last payment date/method summing exactly to Contribution records; a per-Member month-by-month breakdown of welfare records is available; "who is in shortfall" is a sorted/filtered view; migration opening balances enter labeled migration-origin, dated, individually treasurer-attested.
 - **CAP-17** Remind & Call
   - **intent:** From a Ledger row (light `/contributions` or dark `/ops` overlay) or an open Follow-Up card, a Staff User queues a reminder (Remind) or logs a call attempt (Call).
   - **success:** Remind routes through the consent-suppressed messaging port with an editable, courteous, specific template (amount, date, how to pay) and lands in the Message Log linked to the Member; Call writes a dated attributed Note on the profile; both close via the handoff's cancel/send and cancel/called controls.
@@ -95,6 +95,9 @@ A ~2,400-member Ghanaian assembly runs on paper: registers, welfare notebooks, a
 - **CAP-25** Export, backup & recovery
   - **intent:** The church exports everything and recovers from loss without vendor assistance.
   - **success:** staff-authenticated CSV export covers every entity class including the audit trail; nightly cron (Hobby 1/day) pushes a per-collection JSON export to church-owned storage; restore rehearsed once pre-launch against RPO 24h / RTO 4h; raw mongodump/restore documented in the runbook as operator-run.
+- **CAP-26** Member support records (transport, funeral, wedding, christening…)
+  - **intent:** Staff record support **given out** to a Member — transport money, funeral/wedding/christening gifts and other benevolence — as dated, attributed facts on the person.
+  - **success:** the profile shows a Support Received section (type, amount, date, note) separate from welfare pledged/paid; totals derive from the single money module and group by month; every record is audited; support **never** alters welfare paid/balance and does not make the app a bookkeeping system (Phase-2 boundary holds).
 
 ## Constraints
 
