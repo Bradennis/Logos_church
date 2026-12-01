@@ -1,0 +1,122 @@
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created, ready for development
+#   - in-progress: Developer actively working on implementation
+#   - review: Implementation complete, ready for review
+#   - done: Story completed
+
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when its first story starts (via build's sprint sync)
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates the next story after the previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; the status view surfaces open ones
+generated: 12-01-2026 13:24
+last_updated: 12-01-2026 13:24
+project: Logos ChM
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+development_status:
+  epic-1: backlog
+  1-1-greenfield-scaffold-with-design-tokens-and-architecture-boun: backlog
+  1-2-staff-sign-in-with-email-and-password: backlog
+  1-3-zero-public-surface-global-guard-and-ci-crawl: backlog
+  1-4-admin-shell-top-nav-wordmark-search-pill-presence: backlog
+  1-5-per-route-theming-dark-is-scoped-to-ops: backlog
+  1-6-audited-assembly-scoped-write-path-mutate: backlog
+  1-7-money-time-and-domain-primitives: backlog
+  1-8-assembly-hierarchy-model-seeded-single-assembly: backlog
+  epic-1-retrospective: optional
+
+  epic-2: backlog
+  2-1-add-person-and-the-member-directory: backlog
+  2-2-households: backlog
+  2-3-tag-folders-tag-management-and-assignment-from-add-person: backlog
+  2-4-filters-search-pill-and-result-counts: backlog
+  2-5-member-profile-person-360: backlog
+  2-6-notes-timeline: backlog
+  2-7-statuses-and-membership-progress: backlog
+  2-8-bulk-selection-bar-and-apply-tag: backlog
+  epic-2-retrospective: optional
+
+  epic-3: backlog
+  3-1-group-management: backlog
+  3-2-group-rosters-with-soft-capacity: backlog
+  3-3-bulk-add-to-group: backlog
+  3-4-event-management: backlog
+  3-5-live-event-detection-and-badge: backlog
+  3-6-serve-rota-and-invite-to-serve: backlog
+  epic-3-retrospective: optional
+
+  epic-4: backlog
+  4-1-follow-up-kanban-with-creation: backlog
+  4-2-kanban-transitions-drag-and-tap-to-move: backlog
+  4-3-due-dates-overdue-sorting-and-workload: backlog
+  4-4-bulk-create-follow-ups: backlog
+  4-5-form-builder: backlog
+  4-6-staff-visitor-intake: backlog
+  epic-4-retrospective: optional
+
+  epic-5: backlog
+  5-1-attendance-roll-design-pass-gate-deliverable: backlog
+  5-2-mark-the-roll: backlog
+  5-3-concurrent-marking-with-live-counts: backlog
+  5-4-walk-in-capture-from-the-roll: backlog
+  5-5-attendance-history-and-feeds: backlog
+  epic-5-retrospective: optional
+
+  epic-6: backlog
+  6-1-record-a-gift-with-gapless-receipt-numbers: backlog
+  6-2-batches-ledger-views-and-derived-money-derive-ts: backlog
+  6-3-edit-void-and-the-contribution-audit-view: backlog
+  6-4-reconciliation-against-statements: backlog
+  6-5-welfare-ledger-pledged-paid-shortfall-month-by-month: backlog
+  6-6-member-support-records-transport-funeral-wedding-christening: backlog
+  epic-6-retrospective: optional
+
+  epic-7: backlog
+  7-1-consent-flags-on-every-member: backlog
+  7-2-deliveryrail-interface-and-the-email-api-rail: backlog
+  7-3-message-all-composer-and-targeting: backlog
+  7-4-message-log-rail-honest-12-month-answerable: backlog
+  7-5-whatsapp-handoff-rail-with-reach-honesty: backlog
+  7-6-sms-rail-handoff-default-pay-as-you-go-behind-config: backlog
+  7-7-queuereminder-and-logcall-ports: backlog
+  7-8-remind-call-on-ledger-and-follow-up-cards: backlog
+  epic-7-retrospective: optional
+
+  epic-8: backlog
+  8-1-dashboard-day-at-a-glance: backlog
+  8-2-serving-needs-and-invites-from-the-dashboard: backlog
+  8-3-ops-shell-and-service-timeline: backlog
+  8-4-ops-live-attendance-fund-card-and-kpi-strip: backlog
+  8-5-ops-welfare-ledger-with-dark-remind-call-overlays: backlog
+  8-6-prayer-wall: backlog
+  epic-8-retrospective: optional
+
+  epic-9: backlog
+  9-1-register-migration-importer-cli-dry-run-attested-balances: backlog
+  9-2-csv-export-of-every-entity-cg-4: backlog
+  9-3-nightly-backup-route-cron-and-restore-drill: backlog
+  9-4-performance-hardening-at-real-scale: backlog
+  9-5-nfr-x1-acceptance-suite-completion: backlog
+  9-6-runbook-credentials-custody-and-the-down-card-cg-6: backlog
+  epic-9-retrospective: optional
