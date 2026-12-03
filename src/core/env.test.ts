@@ -37,6 +37,30 @@ describe('env schema — row 2: boot with a missing var fails fast, naming the k
   })
 })
 
+describe('env schema — MONGODB_URI must name a database', () => {
+  it('rejects a bare-host URI, naming MONGODB_URI', () => {
+    expect(() =>
+      loadEnv({ ...VALID_RAW, MONGODB_URI: 'mongodb://localhost:27017' }),
+    ).toThrowError(/MONGODB_URI/)
+  })
+
+  it('rejects an empty database segment', () => {
+    expect(() =>
+      loadEnv({ ...VALID_RAW, MONGODB_URI: 'mongodb://localhost:27017/' }),
+    ).toThrowError(/MONGODB_URI/)
+  })
+
+  it('accepts a normal Atlas-style URI with query options', () => {
+    expect(() =>
+      loadEnv({
+        ...VALID_RAW,
+        MONGODB_URI:
+          'mongodb+srv://user:pass@cluster0.abc.mongodb.net/logos_chm?retryWrites=true&w=majority',
+      }),
+    ).not.toThrow()
+  })
+})
+
 describe('lint rules — rows 3 & 4: hex drift and boundary breach fail lint', () => {
   // Uses the real flat config; probe paths are virtual but inside linted roots.
   const eslint = new ESLint()

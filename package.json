@@ -13,9 +13,13 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed:staff": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --experimental-strip-types src/migration/seed-staff.ts"
   },
   "dependencies": {
+    "@better-auth/mongo-adapter": "1.7.29",
+    "better-auth": "1.7.29",
+    "mongodb": "7.9.1",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

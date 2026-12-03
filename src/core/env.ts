@@ -5,10 +5,18 @@ import { z } from 'zod'
 // server start; keep this module side-effect-light beyond the parse itself.
 export const envSchema = z.object({
   ASSEMBLY_ID: z.string().min(1),
-  // Scheme-prefixed so a wrong-transport typo fails at boot, not at first connect.
-  MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, {
-    message: 'must start with mongodb:// or mongodb+srv://',
-  }),
+  // Scheme-prefixed so a wrong-transport typo fails at boot, not at first
+  // connect. A database path segment is required (…/dbname): the app derives
+  // its database name from the URI, and a bare host is always a mistake.
+  MONGODB_URI: z
+    .string()
+    .regex(/^mongodb(\+srv)?:\/\//, {
+      message: 'must start with mongodb:// or mongodb+srv://',
+    })
+    .refine((uri) => /^mongodb(\+srv)?:\/\/[^/?#]+\/[^/?#]+(\?[^#]*)?$/.test(uri), {
+      message:
+        'must include a database path segment (e.g. mongodb://localhost:27017/logos_chm or mongodb+srv://…/logos_chm?…)',
+    }),
   BETTER_AUTH_SECRET: z.string().min(32),
   AUTH_URL: z.url(),
 })
