@@ -1,11 +1,14 @@
 import { z } from 'zod'
 
 // Boot-time environment contract (AD-10 / epic context): fail-fast with every
-// offending key named — no silent defaults. instrumentations.ts imports this at
+// offending key named — no silent defaults. instrumentation.ts imports this at
 // server start; keep this module side-effect-light beyond the parse itself.
 export const envSchema = z.object({
   ASSEMBLY_ID: z.string().min(1),
-  MONGODB_URI: z.string().min(1),
+  // Scheme-prefixed so a wrong-transport typo fails at boot, not at first connect.
+  MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, {
+    message: 'must start with mongodb:// or mongodb+srv://',
+  }),
   BETTER_AUTH_SECRET: z.string().min(32),
   AUTH_URL: z.url(),
 })

@@ -1,5 +1,7 @@
 import type { NextConfig } from 'next'
-import { loadEnv } from './src/core/env'
+// Explicit .ts extension so `node --experimental-strip-types next.config.ts`
+// can evaluate this file directly (boot fail-fast test, src/core/boot-env.test.ts).
+import { loadEnv } from './src/core/env.ts'
 
 // Boot-time fail-fast (AD-10): next.config.ts is evaluated by `next build`,
 // `next dev` and `next start` after .env files load, so validating here makes a

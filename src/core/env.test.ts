@@ -67,10 +67,26 @@ describe('lint rules — rows 3 & 4: hex drift and boundary breach fail lint', (
     return result.messages.map((m) => m.ruleId)
   }
 
-  it('a hex literal in a component file errors with the named rule', async () => {
+  it('a hex literal in an app component file errors with the named rule', async () => {
     const ruleIds = await ruleIdsFor(
-      'src/features/dashboard/hex-probe.tsx',
+      'app/(shell)/dashboard/hex-probe.tsx',
       "export const DRIFT = '#D9A22B'\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it('a hex embedded in a longer string (Tailwind arbitrary value) errors', async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/dashboard/hex-class-probe.tsx',
+      "export const cls = 'text-[#D9A22B]'\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it('a hex inside a template literal errors', async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/dashboard/hex-template-probe.tsx',
+      'export const css = `linear-gradient(#C6FF3D, black)`\n',
     )
     expect(ruleIds).toContain('no-restricted-syntax')
   })
@@ -94,8 +110,14 @@ describe('lint rules — rows 3 & 4: hex drift and boundary breach fail lint', (
   it('clean files under the same rules pass (no false positives)', async () => {
     const ruleIds = await ruleIdsFor(
       'src/features/dashboard/clean-probe.ts',
-      "import { env } from '../../core/env'\nexport const assembly = env.ASSEMBLY_ID\n",
-      )
+      [
+        "import { env } from '../../core/env'",
+        'export const assembly = env.ASSEMBLY_ID',
+        // # followed by non-hex text must not match the widened hex rule.
+        'export const svg = \'<use href="url(#icon-star)" /><path mask="url(#grad1)" />\'',
+        'export const anchor = "See section #members and query ?ref=posts#notes-2024"',
+      ].join('\n'),
+    )
     expect(ruleIds).toEqual([])
   })
 })

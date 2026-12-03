@@ -18,8 +18,11 @@ const featureAreas = readdirSync(join(root, 'src/features'), { withFileTypes: tr
   .map((entry) => entry.name)
 
 // AD-12: design tokens in app/globals.css are the only colors; no hex literals
-// anywhere else (spec 1.1 edge-case "Hex drift").
-const HEX_SELECTOR = 'Literal[value=/^#(?:[\\da-fA-F]{3,4}|[\\da-fA-F]{6}|[\\da-fA-F]{8})$/]'
+// anywhere else (spec 1.1 edge-case "Hex drift"). Unanchored so Tailwind
+// arbitrary-value classes (`text-[#D9A22B]`) are caught; the boundary guards
+// (no hex char / word char before, word end after) keep SVG fragments like
+// `url(#icon-star)` and longer hashes from matching.
+const HEX_PATTERN = '(?<![0-9a-zA-Z])#(?:[\\da-fA-F]{3,4}|[\\da-fA-F]{6}|[\\da-fA-F]{8})\\b'
 const HEX_MESSAGE =
   'Hex color literals are banned outside app/globals.css — use design tokens (AD-12).'
 
@@ -36,6 +39,22 @@ const config = [
   ...nextConfig,
   {
     files: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    // Test files embed deliberate hex/boundary violations as lint-probe fixture
+    // code (see src/core/env.test.ts); exempt only the hex ban there.
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: `Literal[value=/${HEX_PATTERN}/]`, message: HEX_MESSAGE },
+        {
+          selector: `TemplateElement[value.raw=/${HEX_PATTERN}/]`,
+          message: HEX_MESSAGE,
+        },
+      ],
+    },
+  },
+  {
+    files: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
     plugins: {
       'import-x': importX,
     },
@@ -43,13 +62,6 @@ const config = [
       'import-x/resolver-next': [createTypeScriptImportResolver({ project: false })],
     },
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: HEX_SELECTOR,
-          message: HEX_MESSAGE,
-        },
-      ],
       'import-x/no-restricted-paths': [
         'error',
         {

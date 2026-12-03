@@ -2,7 +2,7 @@
 title: '1.1 Greenfield scaffold with design tokens and architecture boundaries'
 type: 'feature'
 created: '2026-12-01'
-status: 'review'
+status: 'done'
 baseline_commit: '27831ca81706afc3a5ad3e99bd6928e57221fca6'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -99,6 +99,7 @@ Greenfield: repo root contains only `design-handoff/` (read-only), `_bmad-output
 - Token freeze: `app/globals.css` carries 19 light + 11 dark colors, 3 radii, font families — machine-diffed 1:1 against `tailwind.theme.json` AND `tokens.css` (colors, dark key-set, radius; fonts mapped to next/font vars per the pin; tokens.css-only extras `--font-mono-numbers`, `--topbar-h`, `--content-max` carried verbatim in `:root`). File header declares FROZEN; no hex outside it (lint-enforced; rule covers string Literals — template-literal quasis not yet covered, note for later review).
 - PLACEHOLDER: `src/features/dashboard/` and `src/features/ops/` are empty stub roots (names per the spine's capability map) solely so the sibling-feature zone is live and testable.
 - FLAKE-FIX (2026-12-03, step-03 verification): fresh-context `pnpm test` intermittently (≈1 in 9) failed the lint-rules suite in `beforeAll` — ESLint config/plugin loading throws under Windows Defender file contention, silently SKIPping all four matrix-row 3/4 tests. Hardened `src/core/env.test.ts`: warm-up errors are swallowed and resurface as explicit test failures (never skips); one retry per lintText probe; beforeAll timeout raised. 5/5 consecutive full green runs after. Independent re-verification at final state: build exit 0 (4 routes), lint 0, typecheck 0, test 11/11 ×5; live boot check: `pnpm start` with `.env.local` removed → exit 1 naming `ASSEMBLY_ID`.
+- REVIEW-1 (2026-12-03): Step-04 patch round applied (triage G1/G2/G3): hex gate widened to unanchored Literal + TemplateElement quasis with word-boundary guards (SVG `url(#frag)` stays clean) + probes for embedded/template hex and an app/ path; new `src/core/boot-env.test.ts` spawns a child Node process evaluating `next.config.ts` with scrubbed env (regression guard for the fail-fast wiring); `MONGODB_URI` now requires mongodb(+)srv scheme; comment/copy fixes; vitest.setup assigns test env unconditionally. Supporting: next.config.ts imports `./src/core/env.ts` with explicit extension + `allowImportingTsExtensions` so plain Node can evaluate the config. Verification after patch: build 0 (4 routes), lint 0, typecheck 0, test 14/14 ×3.
 - DEFERRED DEPLOY CHECKLIST (Deployment Gate 2026-12-01 — deploy-to-HTTPS AC ships here): 1) create the church-owned personal-class GitHub remote and push `main`; 2) create Atlas M0 (AWS eu-west-1, replica set) and fill `MONGODB_URI`; 3) create the Vercel Hobby project connected to that repo (ToS ruling pending; Pro is fallback); 4) set `ASSEMBLY_ID`, `MONGODB_URI`, `BETTER_AUTH_SECRET`, `AUTH_URL` in Vercel env (build AND runtime); 5) confirm Vercel picks Node 24 from `engines`/`.nvmrc`; 6) first production deploy; 7) verify HTTPS + `pnpm build` on Vercel with `cacheComponents`; 8) record the app URL back into this artifact.
 - No `app/api/**`, no auth, no proxy guard, no Mongo connection, no CI workflow — per Never-list; stories 1.2–1.6 own those.
 
@@ -107,3 +108,29 @@ Greenfield: repo root contains only `design-handoff/` (read-only), `_bmad-output
 - 2026-12-03 (implementation): Implemented against baseline `27831ca` (HEAD at start: `28a0ac4`). Additive deltas, all recorded in Implementation Notes: `partialPrefetching: true` (Next 16.4 pairing requirement); env fail-fast also enforced in `next.config.ts` (build/dev/start gate) in addition to the Zod schema; `import-x/no-restricted-paths` as the flat-config-native port of the named rule; two placeholder feature-area roots (`dashboard`, `ops`) so boundary zones are live. No frozen-section changes; `design-handoff/` untouched.
 
 ## Review Triage Log
+
+| # | Finding (layer) | Verdict | Evidence & route |
+|---|---|---|---|
+| 1 | Lockfile absent from diff (blind) | false | `git ls-files pnpm-lock.yaml` confirms it is committed; absent only because the diff was generated with `:(exclude)pnpm-lock.yaml` for reviewer size. |
+| 2 | sprint-status says in-progress vs spec review (blind) | low | Workflow sequencing, not a defect: the story moves to `review` when the review gate closes (step-05 sync). Fixed by process. |
+| 3 | sprint `last_updated` stale vs 12-03 work (blind) | low | Real but the file is rewritten at the step-05 status sync, which updates the timestamp. Fixed by process. |
+| 4 | Review Triage Log empty at diff time (blind) | false | The log is populated by this step, after reviewers report; empty at capture time is correct. |
+| 5 | frost-200 == frost-300 suspicious (blind) | false | `tailwind.theme.json` AND `tokens.css` both ship frost-200 and frost-300 as `#DCE5F0`; the conversion is faithful 1:1. Handoff duplication, not drift. |
+| 6 | Hex rule misses template literals, unowned (blind) | high | Same root cause as #15/#19: anchored `^…$` `Literal`-only selector; `` `#D9A22B` `` and `className="text-[#D9A22B]"` pass lint. patch → group G1. |
+| 7 | app→feature service import rule unenforced (blind) | medium | True: AD-2's app/**→service ban is prose-only today. But story 1.1's AC named exactly the two enforced zone classes; app code does not import features yet. defer → stories 1.2/1.4 (with the zone design). |
+| 8 | ESLint ignores lack design-handoff/_bmad (blind) | false | `design-handoff/` contains zero JS/TS (html/json/css/png/md); `_bmad/` is py/md. `pnpm lint` exits 0 on the real tree — no sweepable files exist. |
+| 9 | Boot gate (next.config/instrumentation) untested (blind) | medium | Same root cause as #14: only `loadEnv()` is pinned; deleting `loadEnv()` from next.config.ts passes all tests. patch → group G2. |
+| 10 | `.gitignore` .env claim unproven in diff (blind) | false | Baseline `.gitignore` at `27831ca` already had `.env` / `.env.*` / `!.env.example`; no change was needed, hence no hunk. |
+| 11 | MONGODB_URI only min(1) (blind) | low | Real: a typo'd scheme boots until first connect. Fix is a direct one-line refine. patch → G3. |
+| 12 | Comment/copy drift (instrumentations.ts; "32 characters of entropy") (blind) | low | Real; both comments are ground truth at setup time. Direct corrections. patch → G3. |
+| 13 | No human-facing root README (blind) | low | AGENTS.md carries the commands for agents; the owner's path is the deferred deploy checklist. Worth having, but adding a file exceeds this story's intent. defer. |
+| 14 | Boot fail-fast wiring untested (verification-gap, pre-verified) | medium | Accepted as filed: demonstration shows removing `loadEnv()` from next.config.ts is undetected. patch → G2. |
+| 15 | Hex gate misses embedded/template hex; probes never touch app/ (verification-gap, pre-verified) | high | Accepted as filed: anchored Literal regex cannot match `bg-[#D9A22B]`; all probes use src/ paths. patch → G1. |
+| 16 | Template/embedded hex bypass selector (edge-case) | high | Same defect as #6/#15. group G1. |
+| 17 | readdirSync crash if src/features missing (edge-case) | false | `src/features/README.md` is tracked, so the directory exists in every clone; only manual deletion triggers it. Guard would be speculative complexity. |
+| 18 | lintTextProbe result could be undefined (edge-case) | false | `ESLint#lintText` always returns one result object per filePath (ignored files return a result with a warning), so destructuring cannot yield undefined. |
+| 19 | Clean-probe test fragile to unrelated rules (edge-case) | false | The strict `toEqual([])` is the test's purpose ("no false positives"); an unrelated rule firing on a clean file IS a false positive worth failing on. |
+| 20 | vitest.setup `??=` lets bad pre-set shell env kill collection (edge-case) | low | Real narrow path: a developer exporting an invalid `ASSEMBLY_ID` in the shell dies before tests. Direct one-line fix. patch → G3. |
+| 21 | typecheck fails on fresh clone without .next (edge-case) | false | Empirically tested: `.next` deleted, `pnpm typecheck` exits 0 (skipLibCheck absorbs the generated `next-env.d.ts` imports). |
+
+**Groups:** G1 hex-rule gap (#6/#15/#16, high) → patch. G2 boot-gate wiring untested (#9/#14, medium) → patch. G3 small direct corrections (#11/#12/#20, low) → patch. Deferred: app→service boundary zone (into 1.2/1.4), root README.
