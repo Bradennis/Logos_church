@@ -41,13 +41,29 @@ describe('lint rules — rows 3 & 4: hex drift and boundary breach fail lint', (
   // Uses the real flat config; probe paths are virtual but inside linted roots.
   const eslint = new ESLint()
 
+  // On this Windows dev box, Defender file contention intermittently throws
+  // EPERM/EBUSY inside ESLint's config/plugin loading (observed ~1 in 9 runs;
+  // spec 1.1 notes the same class of rename races on pnpm installs). One retry
+  // settles environmental races without weakening the assertions: a genuinely
+  // broken rule or config still fails every test, loudly, on both attempts.
+  async function lintTextProbe(filePath: string, code: string) {
+    try {
+      return await eslint.lintText(code, { filePath })
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return eslint.lintText(code, { filePath })
+    }
+  }
+
   beforeAll(async () => {
     // Warm-up: load flat config/plugins once so no single test pays cold start.
-    await eslint.lintText('export {}\n', { filePath: 'src/core/warmup-probe.ts' })
-  })
+    // A broken config must not die silently here — swallow the error and let the
+    // real assertions below surface it as explicit test failures, not skips.
+    await lintTextProbe('src/core/warmup-probe.ts', 'export {}\n').catch(() => {})
+  }, 120_000)
 
   async function ruleIdsFor(filePath: string, code: string): Promise<(string | null)[]> {
-    const [result] = await eslint.lintText(code, { filePath })
+    const [result] = await lintTextProbe(filePath, code)
     return result.messages.map((m) => m.ruleId)
   }
 
