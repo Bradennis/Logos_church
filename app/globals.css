@@ -1,0 +1,74 @@
+/* ============================================================================
+ * Logos ChM design tokens — FROZEN
+ * Mechanical conversion of design-handoff/tailwind.theme.json (2026-11-20):
+ *   theme.extend.colors      -> @theme --color-*      (light, keys 1:1)
+ *   theme.extend.darkColors  -> [data-theme="dark"] --color-* (keys 1:1)
+ *   theme.extend.fontFamily  -> @theme --font-*
+ *   theme.extend.borderRadius-> @theme --radius-*
+ * Cross-checked value-by-value against design-handoff/tokens.css (Story 1.1).
+ * The three handoff extras with no tailwind.theme.json key (--font-mono-numbers,
+ * --topbar-h, --content-max) are carried verbatim from tokens.css :root below.
+ * Do not hand-edit values; re-deriving colors by eye is banned (AD-12).
+ * ==========================================================================*/
+
+@import "tailwindcss";
+
+/* /ops dark theming is scoped to data-theme="dark" (AD-12; wired in Story 1.5). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  /* tailwind.theme.json: theme.extend.colors */
+  --color-page: #E9EFF7;
+  --color-card: #F0F6FC;
+  --color-frost-100: #E4ECF5;
+  --color-frost-200: #DCE5F0;
+  --color-frost-300: #DCE5F0;
+  --color-line: #D3DDEB;
+  --color-ink-900: #1B2029;
+  --color-ink-600: #5B6572;
+  --color-ink-400: #8791A0;
+  --color-indigo-900: #211C4F;
+  --color-indigo-700: #2E3594;
+  --color-indigo-500: #3E4BB4;
+  --color-indigo-200: #A8A0D6;
+  --color-gold: #D9A22B;
+  --color-amber: #E4B33C;
+  --color-jade: #8FBF8A;
+  --color-success: #4E9F6B;
+  --color-warning: #E4B33C;
+  --color-danger: #B0472F;
+
+  /* tailwind.theme.json: theme.extend.fontFamily — family names resolve through
+     next/font variables (app/layout.tsx), per the "fonts via next/font" pin. */
+  --font-ui: var(--font-sora), sans-serif;
+  --font-ops: var(--font-space-grotesk), sans-serif;
+
+  /* tailwind.theme.json: theme.extend.borderRadius */
+  --radius-card: 12px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+}
+
+/* Non-Tailwind extras, verbatim from design-handoff/tokens.css :root. */
+:root {
+  --font-mono-numbers: var(--font-sora), sans-serif;
+  --topbar-h: 64px;
+  --content-max: 1440px;
+}
+
+/* tailwind.theme.json: theme.extend.darkColors — identical key set and values
+   to tokens.css [data-theme="dark"], including the --font-ui swap. */
+[data-theme="dark"] {
+  --color-page: #0A0C12;
+  --color-card: #151A24;
+  --color-line: #232A38;
+  --color-ink-900: #F2F5FA;
+  --color-ink-600: #B9C2D0;
+  --color-ink-400: #7A8496;
+  --color-accent-lime: #C6FF3D;
+  --color-accent-violet: #8B7BFF;
+  --color-success: #3DFFA8;
+  --color-warning: #FFD23D;
+  --color-danger: #FF5D4D;
+  --font-ui: var(--font-space-grotesk), sans-serif;
+}

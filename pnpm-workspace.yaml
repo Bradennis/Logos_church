@@ -1,0 +1,18 @@
+# pnpm settings (single-package repo; no workspace members yet)
+onlyBuiltDependencies:
+  - esbuild
+  - unrs-resolver
+
+# TS 7 side-by-side (spec 1.1 pin): `typescript@7` is the project compiler;
+# typescript-eslint still needs the TS 6 JS API, wired at lint time by
+# eslint-ts6-alias.mjs. The peer link to root TS 7 is expected — silence it here.
+peerDependencyRules:
+  allowedVersions:
+    "typescript-eslint>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/parser>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/eslint-plugin>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/utils>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/type-utils>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/typescript-estree>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/project-service>typescript": ">=4.8.4 <7.1.0"
+    "@typescript-eslint/tsconfig-utils>typescript": ">=4.8.4 <7.1.0"

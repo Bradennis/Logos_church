@@ -2,7 +2,7 @@
 title: '1.1 Greenfield scaffold with design tokens and architecture boundaries'
 type: 'feature'
 created: '2026-12-01'
-status: 'in-progress'
+status: 'review'
 baseline_commit: '27831ca81706afc3a5ad3e99bd6928e57221fca6'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -60,15 +60,15 @@ Greenfield: repo root contains only `design-handoff/` (read-only), `_bmad-output
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `package.json` + lockfile -- init via corepack pnpm; exact pins above; scripts `dev`/`build`/`lint`/`typecheck`/`test`; `engines.node: 24`.
-- [ ] `tsconfig.json`, `next.config.ts` (`cacheComponents: true`), `postcss.config.mjs` -- TS 7 + Tailwind v4 PostCSS plugin wiring.
-- [ ] `app/globals.css` -- `@import "tailwindcss"` + mechanical `@theme` conversion + dark block + `@custom-variant dark`; review diff vs `tokens.css`, freeze.
-- [ ] `app/layout.tsx` + placeholder pages in `app/(shell)/dashboard/`, `app/(ops)/ops/` -- root layout loads Sora + Space Grotesk via `next/font`; placeholder pages only (real shell is 1.4, dark theming is 1.5).
-- [ ] `eslint.config.mjs` -- hex-literal ban outside `globals.css`; `import/no-restricted-paths` zones (no feature→feature, no core→feature).
-- [ ] `src/core/env.ts` + `.env.example` + `.env.local` (gitignored) -- Zod env schema, boot-time parse, named-key fail-fast.
-- [ ] `src/core/`, `src/features/`, `src/migration/`, `e2e/` -- skeleton with minimal index/README stubs so boundaries are lintable.
-- [ ] `vitest.config.ts` + `src/core/env.test.ts` -- test the I/O matrix rows (valid env parses; missing var names the key; hex rule + boundary rule proven by lint fixture or direct rule run).
-- [ ] `.gitignore` -- Next/Node/.env entries.
+- [x] `package.json` + lockfile -- init via corepack pnpm; exact pins above; scripts `dev`/`build`/`lint`/`typecheck`/`test`; `engines.node: 24`.
+- [x] `tsconfig.json`, `next.config.ts` (`cacheComponents: true`), `postcss.config.mjs` -- TS 7 + Tailwind v4 PostCSS plugin wiring.
+- [x] `app/globals.css` -- `@import "tailwindcss"` + mechanical `@theme` conversion + dark block + `@custom-variant dark`; review diff vs `tokens.css`, freeze.
+- [x] `app/layout.tsx` + placeholder pages in `app/(shell)/dashboard/`, `app/(ops)/ops/` -- root layout loads Sora + Space Grotesk via `next/font`; placeholder pages only (real shell is 1.4, dark theming is 1.5).
+- [x] `eslint.config.mjs` -- hex-literal ban outside `globals.css`; `import/no-restricted-paths` zones (no feature→feature, no core→feature).
+- [x] `src/core/env.ts` + `.env.example` + `.env.local` (gitignored) -- Zod env schema, boot-time parse, named-key fail-fast.
+- [x] `src/core/`, `src/features/`, `src/migration/`, `e2e/` -- skeleton with minimal index/README stubs so boundaries are lintable.
+- [x] `vitest.config.ts` + `src/core/env.test.ts` -- test the I/O matrix rows (valid env parses; missing var names the key; hex rule + boundary rule proven by lint fixture or direct rule run).
+- [x] `.gitignore` -- Next/Node/.env entries.
 
 **Acceptance Criteria:**
 - Given pinned toolchain installed, when `pnpm build`, then production build exits 0 and the version pins in the lockfile match the stack table.
@@ -91,6 +91,18 @@ Greenfield: repo root contains only `design-handoff/` (read-only), `_bmad-output
 
 ## Implementation Notes
 
+- ENV (2026-12-03): Node 24 binary is unobtainable on the dev machine — sustained downloads from nodejs.org and registry.npmmirror.com stall at 0 bytes (winget, PowerShell, curl; small transfers fine; registry.npmjs.org is fast). Owner chose Node 24 but install is blocked by infrastructure, not choice. Scaffold proceeds on local Node v22.22.2; pins stay Node 24 (`engines`, `.nvmrc`) per spine — Vercel builds run the pinned version. Switch locally when the owner installs the MSI manually or the CDN path heals. Do NOT attempt Node runtime downloads again; do NOT use unofficial binary sources. pnpm via corepack (no pnpm on PATH yet).
+- IMPL (2026-12-03): Resolved exact pins installed (lockfile matches stack table): next 16.4.6, eslint-config-next 16.4.6, react/react-dom 19.3.1, typescript 7.0.2, @typescript/typescript6 6.0.2, tailwindcss + @tailwindcss/postcss 4.3.5, zod 4.6.7, eslint 9.39.5, typescript-eslint 8.74.0, eslint-plugin-import-x 4.18.1, eslint-import-resolver-typescript 4.4.5, vitest 5.1.2, pnpm 12.25.1 (corepack `packageManager`).
+- TS 7 side-by-side: typescript-eslint@8.74 hard-throws on TS ≥ 7 at import. `@typescript/typescript6` is wired into the ESLint process only via `eslint-ts6-alias.mjs` (CJS require hook, imported first by `eslint.config.mjs`); `tsc`/Next keep typescript@7. pnpm-workspace.yaml carries `peerDependencyRules.allowedVersions` for the expected root-TS7 peer link. `import-x/no-restricted-paths` is the eslint-plugin-import-x port of the spec's `import/no-restricted-paths` (same zones/basePath API); feature zones are generated from the directories in `src/features/` so every future area is walled off automatically.
+- next.config.ts: `partialPrefetching: true` added alongside `cacheComponents: true` — Next 16.4 build-guidance for NEW Cache Components apps (build warns otherwise); logged as an additive deviation, no pin change.
+- Env fail-fast wiring (verified empirically): `loadEnv()` runs at the top of `next.config.ts`, which Next evaluates for build/dev/start after loading `.env.*` — missing/invalid keys therefore kill **all three** with exit 1, naming each key (`Error: Invalid environment — refusing to start. <KEY>: ...`). `instrumentation.ts` + `instrumentation-node.ts` (NEXT_RUNTIME split) add the runtime gate: a throw from Next's preload supervisor alone would log but keep a degraded server and exit 0, so register explicitly `process.exit(1)`. Unit tests (`src/core/env.test.ts`) cover all four I/O-matrix rows, incl. rule-named lint failures via ESLint's API on virtual probe files.
+- Token freeze: `app/globals.css` carries 19 light + 11 dark colors, 3 radii, font families — machine-diffed 1:1 against `tailwind.theme.json` AND `tokens.css` (colors, dark key-set, radius; fonts mapped to next/font vars per the pin; tokens.css-only extras `--font-mono-numbers`, `--topbar-h`, `--content-max` carried verbatim in `:root`). File header declares FROZEN; no hex outside it (lint-enforced; rule covers string Literals — template-literal quasis not yet covered, note for later review).
+- PLACEHOLDER: `src/features/dashboard/` and `src/features/ops/` are empty stub roots (names per the spine's capability map) solely so the sibling-feature zone is live and testable.
+- DEFERRED DEPLOY CHECKLIST (Deployment Gate 2026-12-01 — deploy-to-HTTPS AC ships here): 1) create the church-owned personal-class GitHub remote and push `main`; 2) create Atlas M0 (AWS eu-west-1, replica set) and fill `MONGODB_URI`; 3) create the Vercel Hobby project connected to that repo (ToS ruling pending; Pro is fallback); 4) set `ASSEMBLY_ID`, `MONGODB_URI`, `BETTER_AUTH_SECRET`, `AUTH_URL` in Vercel env (build AND runtime); 5) confirm Vercel picks Node 24 from `engines`/`.nvmrc`; 6) first production deploy; 7) verify HTTPS + `pnpm build` on Vercel with `cacheComponents`; 8) record the app URL back into this artifact.
+- No `app/api/**`, no auth, no proxy guard, no Mongo connection, no CI workflow — per Never-list; stories 1.2–1.6 own those.
+
 ## Spec Change Log
+
+- 2026-12-03 (implementation): Implemented against baseline `27831ca` (HEAD at start: `28a0ac4`). Additive deltas, all recorded in Implementation Notes: `partialPrefetching: true` (Next 16.4 pairing requirement); env fail-fast also enforced in `next.config.ts` (build/dev/start gate) in addition to the Zod schema; `import-x/no-restricted-paths` as the flat-config-native port of the named rule; two placeholder feature-area roots (`dashboard`, `ops`) so boundary zones are live. No frozen-section changes; `design-handoff/` untouched.
 
 ## Review Triage Log

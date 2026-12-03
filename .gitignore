@@ -14,8 +14,14 @@ build/
 
 # Logs & caches
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 coverage/
 .turbo/
 .vercel/
+
+# E2E artifacts (Playwright, Epic 1 fidelity harness)
+test-results/
+playwright-report/
+playwright/.cache/

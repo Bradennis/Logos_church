@@ -24,7 +24,13 @@ Working product name is "Logos ChM" in docs and code identifiers.
 
 ## Running and verifying
 
-- TODO — no app code yet. On first scaffold (Next.js + pnpm), record the real dev/build/test commands here and verify on the next refresh.
+- Requires pnpm via corepack (`packageManager: pnpm@12.25.1`) and Node 24 (`.nvmrc`; local Node 22 works — see spec 1.1 ENV note).
+- `pnpm install` — install the pinned tree.
+- `pnpm dev` / `pnpm build` / `pnpm start` — Next 16 (App Router, Turbopack, `cacheComponents` + `partialPrefetching`).
+- `pnpm lint` — ESLint 9 flat config; enforces hex-literal ban outside `app/globals.css` and `import-x/no-restricted-paths` feature/core zones.
+- `pnpm typecheck` — `tsc --noEmit` (TypeScript 7; ESLint runs on the `@typescript/typescript6` API via `eslint-ts6-alias.mjs`).
+- `pnpm test` — Vitest unit suite (env fail-fast + lint-rule proofs).
+- Env: copy `.env.example` → `.env.local`; boot fails fast (build/dev/start) naming missing keys (`src/core/env.ts`).
 
 ## Conventions that differ from defaults
 
