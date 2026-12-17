@@ -52,6 +52,15 @@ describe('TopNav render', () => {
     expect(wordmark.tag).toContain('href="/dashboard"')
   })
 
+  it('renders the 64px indigo-900 bar and the 24/700 wordmark', () => {
+    const markup = render('/dashboard', null)
+    expect(markup).toContain('bg-indigo-900')
+    expect(markup).toContain('h-[var(--topbar-h)]')
+    const [wordmark] = anchorsOf(markup)
+    expect(wordmark.tag).toContain('text-2xl')
+    expect(wordmark.tag).toContain('font-bold')
+  })
+
   it('renders the 8 nav labels in handoff order', () => {
     const labels = anchorsOf(render('/dashboard', null)).slice(1).map((a) => a.text)
     expect(labels).toEqual(NAV_ITEMS.map((item) => item.label))

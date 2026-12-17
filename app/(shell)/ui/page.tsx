@@ -4,10 +4,11 @@ import { KpiCard } from '@/components/ui/kpi-card'
 // Story 1.4 — dev-facing visual test page for the UX-DR3/DR4 primitives. It
 // lives under (shell): authenticated-only (the 1.3 crawl auto-derives it, so
 // anonymous GETs 3xx to /login), not in the nav, and never a product surface.
-// The money strings are static "GH₵ " text — core/money.formatCedis arrives
-// in 1.7, so no money-render logic exists here (spec 1.4 Always rule).
-// "GH₵ " prefix carries the root-mandated thin space (U+2009, codepoint
-// verified) between symbol and figure — invisible in diffs, hence this note.
+// The money strings are static text — core/money.formatCedis arrives in 1.7,
+// so no money-render logic exists here (spec 1.4 Always rule). The prefix is
+// the root-mandated GH₵ symbol + U+2009 thin space + figure (codepoint-
+// verified in the constants below); this comment deliberately never quotes
+// that space, so copying prose cannot reintroduce a regular U+0020 space.
 const MONEY_GIVING = 'GH₵ 128,540'
 const MONEY_TREND = 'GH₵ 1.24M'
 

@@ -7,11 +7,19 @@ export type SessionUserForInitials = {
   email?: string | null
 }
 
+/**
+ * Code-point-safe first character: Array.from splits astral planes (emoji)
+ * into whole code points, so charAt(0)'s lone-surrogate hazard never fires.
+ */
+function firstChar(token: string | undefined): string {
+  return Array.from(token ?? '')[0] ?? ''
+}
+
 /** First + last token's first letters, uppercased (two letters max). */
 function initialsFrom(tokens: string[]): string | null {
-  const first = tokens[0]?.charAt(0)
+  const first = firstChar(tokens[0])
   if (!first) return null
-  const last = tokens.length > 1 ? (tokens[tokens.length - 1]?.charAt(0) ?? '') : ''
+  const last = tokens.length > 1 ? firstChar(tokens[tokens.length - 1]) : ''
   return (first + last).toUpperCase()
 }
 
@@ -30,6 +38,7 @@ export function sessionInitials(
   if (!user) return null
   const fromName = initialsFrom(splitTokens(user.name?.trim() ?? '', /\s+/))
   if (fromName) return fromName
-  const localPart = (user.email ?? '').split('@')[0] ?? ''
+  // split() always yields at least one element, so no fallback is needed.
+  const localPart = (user.email ?? '').split('@')[0]
   return initialsFrom(splitTokens(localPart, /[^A-Za-z0-9]+/))
 }
