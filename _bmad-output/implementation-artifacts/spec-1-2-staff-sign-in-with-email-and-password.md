@@ -2,7 +2,7 @@
 title: '1.2 Staff sign-in with email and password'
 type: 'feature'
 created: '2026-12-03'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '88f2545a24ff4603e9250d92ae2616166be25208'
@@ -96,18 +96,21 @@ From 1.1 (all green, don't regress): `src/core/env.ts` (Zod env, fail-fast), `es
 
 - REVIEW-1 (2026-12-03): Step-04 patch round applied (triage G1–G4, 19 findings): rate-limiter hardened — IP sanitized to `[0-9a-fA-F:.]` before entering the bucket key (kills `|` separator injection; forged XFF lands in an inert `unknown-ip` token), bucket reset on successful sign-in, hard memory bound via evict-oldest after expired-sweep; new `rate-limit.test.ts` pins casing-insensitivity, per-IP independence, fallbacks, window expiry/recovery via injected `now`, and a drift assertion tying feature constants to the core config. Contract pins added: `signInEmail` called with the exact body+headers, `/forget-password` in `disabledPaths`, `seed:staff` script wiring + `--flag=`/unknown/duplicate parser cases, console breadcrumb spied to contain only the `{level,event,route,kind}` keys and never the error message. URI robustness: client cached on `globalThis` (dev hot-reload no longer leaks pools), invalid connection strings rethrown naming `MONGODB_URI`, db path segment now required by the env schema, seed CLI constructs the client inside the guided try-block. Copy corrections: disabledPaths = HTTP-handler-surface-only wording, env-gate guidance no longer misattributes non-Mongo env failures, one-time-password wording honest for v1, instance-scope limiter guarantee stated. DECISION (finding BH10): the `--experimental-strip-types` flag in `seed:staff` stays — no-op on pinned Node 24, required on local Node 22; the script intentionally serves both.
 
-**Live-verification checklist (deferred until Atlas M0 exists — owner pastes the real `MONGODB_URI` into `.env.local`, then all steps run in one session):**
-1. ~~`MONGO_URI` key renamed~~ DONE 2026-12-03: key renamed, URI cleaned, Atlas connect+ping probe OK. Remaining: confirm `pnpm dev` boots against real Atlas.
-2. `pnpm seed:staff --email <staff-email> --name "<Full Name>"` → exit 0, prints `Created staff user: <id>` (and a one-time password if `--password` omitted). In Atlas: `user` doc has `role: "staff"`; `account` doc has a credential entry whose password hash is scrypt-format (`scrypt$…`), never plaintext.
-3. Visit `/login`, submit the seeded credentials → `set-cookie` with the better-auth session cookie; browser lands on `/dashboard`. Cookie `expires` ≈ 12h out.
-4. Sign in with the right email + wrong password → single line "Invalid email or password". Sign in with an unknown email → byte-identical line and identical timing shape (no enumeration leak).
-5. Six rapid sign-in attempts with the same email → 6th returns "Too many attempts, try again later" before any DB credential check; recovers after the 10-minute window.
-6. Sign in through the HTTP handler surface (e.g. `POST /api/auth/sign-in/email` if 1.3 mounts the handler) → 6th request in 10 min gets HTTP 429.
+**Live-verification checklist — PASSED 2026-12-17 (single session, real Atlas M0, `pnpm dev` + in-app browser):**
+1. ✅ `pnpm dev` boots against real Atlas: Ready with `.env.local` loaded; first DB touch is lazy (the first sign-in absorbs the Atlas connect — one 5.9–20.3s outlier on a cold pool — later attempts ~0.7–1.2s).
+2. ✅ `pnpm seed:staff --email staff@logoschm.test --name "Logos Staff" --password <test>` → exit 0, printed `Created staff user: 6b239b5836f297de38269ffd`. Atlas: `user` doc has `role: "staff"`; `account` doc password hash matches better-auth's real scrypt shape `<32-hex salt>:<128-hex key>` (node:crypto scrypt per @better-auth/utils 0.5.1; 161 chars, plaintext-compared false) — never plaintext. CLARIFICATION: this checklist originally guessed a `scrypt$…` prefix; 1.7.29's actual format is `salt:key` hex. The intent (scrypt-derived, never plaintext) holds.
+3. ✅ `/login` → seeded credentials → POST 200 with `set-cookie` (value redacted by browser tooling) → redirect to `/dashboard` (GET 200, "Dashboard placeholder"). Atlas `session` doc: `expiresAt − createdAt = 43,199,999 ms ≈ 12h`, 32-char token.
+4. ✅ Known email + wrong password → "Invalid email or password"; unknown email → byte-identical line (string-compared in-browser). Dev logs show the library distinguishes internally (`WARN Invalid password` vs `WARN User not found`) but the client always receives the one generic line. Timings 0.7–1.1s per attempt (scrypt verify on the known-email path); the pinned AC is message byte-equality (test-proven) — no timing equalization was frozen.
+5. ✅ Six rapid attempts, same email (input values re-verified by readback before every click after an early run showed the automation harness dropping field values between submits — app-side payloads were correct throughout): attempts 1–5 → generic line + 5× `WARN Invalid password`; attempt 6 → "Too many attempts, try again later" with a 31ms server-side action and NO Better Auth WARN → rejected before any DB credential check. The 10-minute-window recovery was not re-tested live (would idle 10 min); it is pinned by `rate-limit.test.ts` window-expiry/recovery tests with injected `now`.
+6. ⏭ N/A until 1.3: no HTTP auth-handler surface is mounted (no `app/api/auth` route). Re-run this step when 1.3 lands the handler.
+
+Session notes: seeded test user `staff@logoschm.test` remains in Atlas (its password was shared in chat during the run — rotate or delete at the owner's discretion); the test browser tab holds a live session cookie from step 3; the seeded email's limiter bucket was at cap when the run ended and auto-expires with the 10-min window.
 
 ## Spec Change Log
 
 - 2026-12-03: Implementation complete; no frozen-section changes. Config-level `disabledPaths` hardening and the `rate-limit.ts` action-path limiter were added as faithful enforcement of the frozen Always/Never rules against better-auth 1.7.29's actual limiter semantics (see Implementation Notes). Frontmatter → done; sprint-status → review pending code review and the live checklist.
 - 2026-12-03: Three-layer review (blind/edge/verification-gap) → 23 findings triaged (see Review Triage Log; no false positives). Patch round applied; frontmatter honestly reverted done → in-review until verification + live checklist complete. No frozen-section changes; defers recorded in deferred-work.md (component smoke test — live steps 3–5 mandatory meanwhile; trusted-proxy topology; shared-store limiter; dead-code cosmetics).
+- 2026-12-17: Live-verification checklist PASSED (steps 1–5 against real Atlas M0; step 6 N/A until 1.3 mounts the HTTP handler — see annotated checklist). Frontmatter in-review → done; sprint-status synced (1-1 tracking was stale vs its own `done` frontmatter — catch-up). No frozen-section changes; no new defers.
 
 ## Review Triage Log
 
