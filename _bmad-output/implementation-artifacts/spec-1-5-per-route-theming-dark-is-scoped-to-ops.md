@@ -83,10 +83,13 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-ops-center-
   - `app/(ops)/ops/page.tsx`: token-only dark probe (font-ops heading, card + border-line surfaces, ink-900/600/400 text, lime/violet chips, success/warning/danger samples). The accent chips use arbitrary-value `var()` references (`bg-[var(--color-accent-lime)]` and `bg-[var(--color-accent-violet)]`): those tokens exist only in the frozen dark block (no `@theme` key), so no plain utility is generated — the var() reference stays token-only (AD-12) and flips with the theme.
   - `eslint.config.mjs`: hex selectors factored into `HEX_BAN` (single source); new `app/**` block adds `DATA_THEME_BAN` (JSXAttribute + Literal selectors); `app/(ops)/layout.tsx` override re-declares only `HEX_BAN`.
   - `e2e/theming.spec.ts`: three anonymous, DB-free pins (source-scan / lint probe / computed-token flip) per the 2026-12-17 owner deferral.
-- Live-check checklist (authenticated session, before review handoff):
-  - [ ] `/ops`: dark Electric Ink — near-black page/card surfaces, `border-line` card borders, Space Grotesk via the `--font-ui` swap, lime/violet chips and success/warning/danger samples all resolving.
-  - [ ] `/dashboard` and `/login`: light Midnight Frost visually unchanged; no `data-theme` anywhere in their rendered DOM.
-  - [ ] No nav regression: `(shell)` TopNav intact on `/dashboard` and `/ui`; no TopNav on `/ops` (the PNG's ops chrome bar is 8.3's, not this story's).
+- Live-check checklist (authenticated session, performed 2026-12-17 by the orchestrator with a throwaway driver against the real Atlas env; the driver is not committed — same pattern as 1.4's live force):
+  - [x] `/ops`: dark Electric Ink — the wrapper `data-theme="dark"` is the DOM's only themed element; computed `--color-page` #0A0C12; card bg rgb(21,26,36) = #151A24; card border rgb(35,42,56) = the dark `--color-line`; h1 computed family "Space Grotesk" (the `--font-ui` swap live in Chromium). Full-page screenshot: %TEMP%/opencode/story15-ops-dark.png.
+  - [x] `/dashboard` and `/login`: light Midnight Frost — computed `--color-page` #E9EFF7 on both; zero `[data-theme]` elements in either DOM (anonymous `/login` and authenticated `/dashboard` alike).
+  - [x] No nav regression: `(shell)` TopNav present on `/dashboard` (nav element rendered); `/ui` renders light; `/ops` carries no TopNav.
+  - Sign-in went through the UI form's Server Action (better-auth's HTTP handler is permanently unmounted, AD-3), so the driver fills `input[name=email/password]` and submits.
+  - Matrix rows 1-2 have no repo test by the frozen anonymous/zero-DB posture (the same structural gap as 1.4's deferred shell-composition pin); this live evidence is the documented cover while the anonymous pins in `e2e/theming.spec.ts` guard cascade + scope in CI.
+- 2026-12-17 (step-03 verification): trailing LF restored on `app/(ops)/layout.tsx`, `app/(ops)/ops/page.tsx`, `e2e/theming.spec.ts` (write-tool stripping habit; the 1.3/1.4 review precedent). All five gates re-run green on the final tree: lint 0, typecheck 0, unit 122/122, build 0 with dead-URI posture (/ops + Proxy intact), e2e 10/10 anonymous.
 
 ## Spec Change Log
 
