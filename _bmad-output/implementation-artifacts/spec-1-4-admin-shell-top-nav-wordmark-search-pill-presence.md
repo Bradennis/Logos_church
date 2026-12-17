@@ -143,6 +143,49 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.p
   `/favicon.ico` 404 in the console (no icon file in `app/`; the AD-10 crawl does
   not cover it). The live-check driver scripts are throwaways in the OS temp dir,
   not part of the repo e2e suite.
+- **2026-12-17 — step-03 verification gaps closed (review round 0).**
+  - **Render pin:** added `src/components/ui/top-nav.test.tsx` — `renderToStaticMarkup`
+    from the already-pinned react-dom with `next/navigation`/`next/link` mocked
+    (no new dependencies; vitest's src-only include already covers `.tsx`). Pins the
+    rendered HTML for: wordmark "Logos" → `/dashboard`; the 8 labels in handoff
+    order; exact-match AND nested-prefix active item = white + gold-underline classes
+    + `aria-current="page"` with the 7 idle items on idle classes; `/ui` leaves every
+    item idle; pill `readOnly` + `tabindex="-1"` + placeholder "Search…" +
+    `bg-search-pill`; avatar renders the given initials and the neutral variant on
+    null. Closes committed pins for the matrix rows wordmark / pill /
+    avatar-valid (previously only the throwaway live script proved them).
+  - **Fail-path live force (matrix row "Avatar — read fails"):** forced twice against
+    fresh `next start` instances. (1) Valid session cookie + dead `MONGODB_URI`:
+    first hop **307 → /login** after the guard's ~30s mongo server-selection stall
+    (server log carries 1.3's `guard_session_validation_failed` breadcrumb),
+    follow-through 200 at `/login`, **no 500**. (2) Dangling user doc (session +
+    account alive, user deleted, scoped by ObjectId): same **307 → /login**.
+    Conclusion: better-auth's `getSession` resolves null when the user row is
+    missing, and the guard re-validates with the same `getSession` milliseconds
+    before the layout's read — a layout-side read failure cannot slip past the
+    1.3 guard (frozen fail-closed). The layout's `catch → neutral` is therefore
+    defense-in-depth for mid-request transients (e.g. the `MongoTopologyClosedError`
+    shape the dead-URI server logged), exactly the ordering the matrix's
+    error-handling column encodes ("guard already gated the route"). The
+    neutral-avatar render behind an authenticated 200 IS verified live — as the PPR
+    first paint (the static shell streams the Suspense fallback
+    `<TopNav initials={null} />` at 200 before the initials swap in) — and is
+    pinned deterministically by the render test. The literal "200 + neutral avatar
+    at `/dashboard` with a dead DB" is unreachable without weakening the frozen
+    guard (spec Never rule), so it is documented instead of asserted.
+  - **Trailing newlines:** all 12 code/spec files added or edited by this story
+    shipped WITHOUT a trailing LF (byte-verified: last byte `}`/`)`), including the
+    regression on `app/(shell)/dashboard/page.tsx`. Appended LF to every one and
+    re-verified last byte = LF. Root cause: the writing tool strips trailing
+    newlines; every file written afterwards is byte-checked for the same.
+  - **Atlas hygiene:** transient verification staff artifacts deleted, scoped
+    strictly by userId (ObjectId — better-auth's adapter stores `_id`/`userId` as
+    ObjectIds): 6 session docs + 1 account doc; the user doc fell in the
+    dangling-user experiment above. Post-delete counts for the id are 0 in
+    user/session/account/verification. The 1.2 accounts are untouched for the
+    owner's own viewing.
+  - Gates on this tree: `pnpm test` exit 0 (117 tests / 12 files). Full gates
+    re-run by the reviewer on their side.
 
 ## Spec Change Log
 

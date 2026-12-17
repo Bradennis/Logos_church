@@ -1,0 +1,110 @@
+// Story 1.4 — render-side pin for the shell top bar (I/O matrix rows: wordmark,
+// pill, avatar-valid). renderToStaticMarkup only — no DOM, no new dependencies
+// (react-dom is pinned); next/navigation and next/link are mocked so the
+// component renders outside a Next runtime, exactly like the browser's first
+// paint but deterministic. The live-browser check remains the other half;
+// this file makes the matrix reproducible in `pnpm test`.
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+
+// Mutable holder so each test can steer usePathname; hoisted because the
+// vi.mock factories run before this module's imports are evaluated.
+const router = vi.hoisted(() => ({ pathname: '/dashboard' }))
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => router.pathname,
+}))
+
+vi.mock('next/link', async () => {
+  const { createElement } = await import('react')
+  // Plain anchor: TopNav only passes href/className/aria-current, so the
+  // rendered markup carries exactly the attributes the pin asserts on.
+  return {
+    default: (props: Record<string, unknown>) => {
+      const { href, children, ...rest } = props
+      return createElement('a', { ...rest, href }, children)
+    },
+  }
+})
+
+import { NAV_ITEMS } from './nav'
+import { TopNav } from './top-nav'
+
+type Anchor = { tag: string; text: string }
+
+function anchorsOf(markup: string): Anchor[] {
+  return [...markup.matchAll(/<a\b[^>]*>.*?<\/a>/gs)].map((m) => ({
+    tag: m[0],
+    text: m[0].replace(/<[^>]*>/g, ''),
+  }))
+}
+
+function render(pathname: string, initials: string | null): string {
+  router.pathname = pathname
+  return renderToStaticMarkup(<TopNav initials={initials} />)
+}
+
+describe('TopNav render', () => {
+  it('renders the wordmark "Logos" linking to /dashboard', () => {
+    const [wordmark] = anchorsOf(render('/dashboard', null))
+    expect(wordmark.text).toBe('Logos')
+    expect(wordmark.tag).toContain('href="/dashboard"')
+  })
+
+  it('renders the 8 nav labels in handoff order', () => {
+    const labels = anchorsOf(render('/dashboard', null)).slice(1).map((a) => a.text)
+    expect(labels).toEqual(NAV_ITEMS.map((item) => item.label))
+  })
+
+  it('marks the exact-match item active: white + gold underline + aria-current', () => {
+    const anchors = anchorsOf(render('/dashboard', null)).slice(1)
+    const active = anchors.filter((a) => a.tag.includes('aria-current="page"'))
+    expect(active.map((a) => a.text)).toEqual(['Dashboard'])
+    expect(active[0].tag).toContain('border-gold')
+    expect(active[0].tag).toContain('text-white')
+    const idle = anchors.filter((a) => !a.tag.includes('aria-current'))
+    expect(idle).toHaveLength(7)
+    for (const a of idle) {
+      expect(a.tag).toContain('border-transparent')
+      expect(a.tag).toContain('text-indigo-200')
+    }
+  })
+
+  it('activates by segment prefix on nested paths', () => {
+    const anchors = anchorsOf(render('/people/123', null)).slice(1)
+    const active = anchors.filter((a) => a.tag.includes('aria-current="page"'))
+    expect(active.map((a) => a.text)).toEqual(['People'])
+    expect(active[0].tag).toContain('border-gold')
+  })
+
+  it('leaves every item idle on a path outside the 8 (e.g. /ui)', () => {
+    const anchors = anchorsOf(render('/ui', null)).slice(1)
+    expect(anchors.some((a) => a.tag.includes('aria-current'))).toBe(false)
+    expect(anchors.some((a) => a.tag.includes('border-gold'))).toBe(false)
+  })
+
+  it('renders the search pill as a static, tab-skipped field on the pill token', () => {
+    const tag = render('/dashboard', null).match(/<input\b[^>]*>/)?.[0] ?? ''
+    expect(tag).toContain('placeholder="Search…"')
+    // renderToStaticMarkup keeps React's attribute casing (readOnly=""),
+    // which HTML parsing treats case-insensitively.
+    expect(tag).toContain('readOnly=""')
+    expect(tag).toContain('tabindex="-1"')
+    expect(tag).toContain('bg-search-pill')
+  })
+
+  it('renders the session initials in the avatar', () => {
+    const markup = render('/dashboard', 'SV')
+    expect(markup).toContain('bg-indigo-500')
+    const avatar = markup.match(/<span aria-hidden="true"[^>]*>([^<]*)<\/span>/)?.[1]
+    expect(avatar).toBe('SV')
+  })
+
+  it('renders the neutral avatar variant when initials are null', () => {
+    const markup = render('/dashboard', null)
+    expect(markup).toContain('bg-indigo-700')
+    expect(markup).not.toContain('bg-indigo-500')
+    const avatar = markup.match(/<span aria-hidden="true"[^>]*>([^<]*)<\/span>/)?.[1]
+    expect(avatar).toBe('')
+  })
+})
