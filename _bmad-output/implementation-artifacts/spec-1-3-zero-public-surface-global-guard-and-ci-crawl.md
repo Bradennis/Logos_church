@@ -2,7 +2,7 @@
 title: '1.3 Zero public surface — global guard and CI crawl'
 type: 'feature'
 created: '2026-12-17'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '1fbfb0ba86521c7856ef8565215f937c9681f32d'
