@@ -8,6 +8,10 @@
   `/api/*` — while `/login` and a real `/_next/static/*` asset assert 200.
   Mechanics are pinned: `APIRequestContext` with `maxRedirects: 0` (a naive
   `page.goto` follows redirects and would pass even if the guard regressed).
+- `theming.spec.ts` — the **FR-3 theming pins** (Story 1.5): dark is
+  /ops-only, proven anonymously via source-scan (only `(ops)/layout.tsx`
+  carries `data-theme`), a lint probe of the scope rule, and a computed-token
+  flip of the frozen `[data-theme="dark"]` block on the public `/login`.
 - The **129-interaction design-fidelity run** over
   `design-handoff/prototype_graph.json` grows per epic and completes with
   Story 9.5.

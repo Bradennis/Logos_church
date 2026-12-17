@@ -64,11 +64,11 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-ops-center-
 
 **Execution:**
 
-- [ ] `app/(ops)/layout.tsx` (new) -- wrapper `<div data-theme="dark">` around children, re-declaring the root body's surface classes (`min-h-screen bg-page font-ui text-ink-900`) so swapped custom properties resolve inside the subtree.
-- [ ] `app/(ops)/ops/page.tsx` -- replace the placeholder with a token-only dark probe: `font-ops` heading, card surface with `border-line`, ink-900/ink-600 text, lime + violet accent chips, success/warning/danger samples; no hex, no ops content.
-- [ ] `eslint.config.mjs` -- add a `no-restricted-syntax` block banning `data-theme` (JSXAttribute name + string literal) across `app/**`; an override block for `app/(ops)/layout.tsx` re-declares only the hex selectors so the ban survives there.
-- [ ] `e2e/theming.spec.ts` (new, anonymous + DB-free) -- (a) source-scan: among `app/**/layout.tsx` only `(ops)` contains `data-theme`; (b) lint probe (env.test.ts precedent): a virtual `app/(shell)/layout.tsx` carrying the attribute lints error, `app/(ops)/layout.tsx` does not; (c) computed-token flip: fetch served `/login`, read `getComputedStyle` for `--color-page`/`--card`/`--font-ui`, set `data-theme="dark"` on documentElement, re-read, assert the frozen dark values.
-- [ ] Implementation Notes -- append the live-check checklist (authenticated: /ops dark surfaces + Space Grotesk, /dashboard + /login light unchanged, no nav regression) before review handoff.
+- [x] `app/(ops)/layout.tsx` (new) -- wrapper `<div data-theme="dark">` around children, re-declaring the root body's surface classes (`min-h-screen bg-page font-ui text-ink-900`) so swapped custom properties resolve inside the subtree.
+- [x] `app/(ops)/ops/page.tsx` -- replace the placeholder with a token-only dark probe: `font-ops` heading, card surface with `border-line`, ink-900/ink-600 text, lime + violet accent chips, success/warning/danger samples; no hex, no ops content.
+- [x] `eslint.config.mjs` -- add a `no-restricted-syntax` block banning `data-theme` (JSXAttribute name + string literal) across `app/**`; an override block for `app/(ops)/layout.tsx` re-declares only the hex selectors so the ban survives there.
+- [x] `e2e/theming.spec.ts` (new, anonymous + DB-free) -- (a) source-scan: among `app/**/layout.tsx` only `(ops)` contains `data-theme`; (b) lint probe (env.test.ts precedent): a virtual `app/(shell)/layout.tsx` carrying the attribute lints error, `app/(ops)/layout.tsx` does not; (c) computed-token flip: fetch served `/login`, read `getComputedStyle` for `--color-page`/`--card`/`--font-ui`, set `data-theme="dark"` on documentElement, re-read, assert the frozen dark values.
+- [x] Implementation Notes -- append the live-check checklist (authenticated: /ops dark surfaces + Space Grotesk, /dashboard + /login light unchanged, no nav regression) before review handoff.
 
 **Acceptance Criteria:**
 
@@ -77,6 +77,16 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-ops-center-
 - Given a future layout that sets `data-theme` outside `(ops)`, when lint or the e2e suite runs, then it fails loudly.
 
 ## Implementation Notes
+
+- 2026-12-17 (Story 1.5 implementation): all five execution tasks landed.
+  - `app/(ops)/layout.tsx` (new): `<div data-theme="dark">` wrapper re-declaring the root body's `min-h-screen bg-page font-ui text-ink-900`; the only `data-theme` in the app.
+  - `app/(ops)/ops/page.tsx`: token-only dark probe (font-ops heading, card + border-line surfaces, ink-900/600/400 text, lime/violet chips, success/warning/danger samples). The accent chips use arbitrary-value `var()` references (`bg-[var(--color-accent-lime)]` and `bg-[var(--color-accent-violet)]`): those tokens exist only in the frozen dark block (no `@theme` key), so no plain utility is generated — the var() reference stays token-only (AD-12) and flips with the theme.
+  - `eslint.config.mjs`: hex selectors factored into `HEX_BAN` (single source); new `app/**` block adds `DATA_THEME_BAN` (JSXAttribute + Literal selectors); `app/(ops)/layout.tsx` override re-declares only `HEX_BAN`.
+  - `e2e/theming.spec.ts`: three anonymous, DB-free pins (source-scan / lint probe / computed-token flip) per the 2026-12-17 owner deferral.
+- Live-check checklist (authenticated session, before review handoff):
+  - [ ] `/ops`: dark Electric Ink — near-black page/card surfaces, `border-line` card borders, Space Grotesk via the `--font-ui` swap, lime/violet chips and success/warning/danger samples all resolving.
+  - [ ] `/dashboard` and `/login`: light Midnight Frost visually unchanged; no `data-theme` anywhere in their rendered DOM.
+  - [ ] No nav regression: `(shell)` TopNav intact on `/dashboard` and `/ui`; no TopNav on `/ops` (the PNG's ops chrome bar is 8.3's, not this story's).
 
 ## Spec Change Log
 
