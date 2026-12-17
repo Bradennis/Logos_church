@@ -5,6 +5,7 @@
 // paint but deterministic. The live-browser check remains the other half;
 // this file makes the matrix reproducible in `pnpm test`.
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 // Mutable holder so each test can steer usePathname; hoisted because the
@@ -20,7 +21,7 @@ vi.mock('next/link', async () => {
   // Plain anchor: TopNav only passes href/className/aria-current, so the
   // rendered markup carries exactly the attributes the pin asserts on.
   return {
-    default: (props: Record<string, unknown>) => {
+    default: (props: ComponentProps<'a'>) => {
       const { href, children, ...rest } = props
       return createElement('a', { ...rest, href }, children)
     },

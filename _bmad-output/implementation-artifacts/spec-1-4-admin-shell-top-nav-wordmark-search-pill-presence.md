@@ -186,6 +186,15 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.p
     owner's own viewing.
   - Gates on this tree: `pnpm test` exit 0 (117 tests / 12 files). Full gates
     re-run by the reviewer on their side.
+- **2026-12-17 — orchestrator typecheck repair (step-03).** The first commit's
+  `top-nav.test.tsx` link mock typed its props `Record<string, unknown>`, so
+  `children` reached `createElement` as `unknown` — vitest (esbuild, no typecheck)
+  and eslint passed, but `tsc --noEmit` failed (TS2769). Fixed with a type-only
+  `ComponentProps<'a'>` annotation; typecheck/lint/test re-ran green (117/117),
+  trailing LF re-verified. Full gates on the final tree (orchestrator run):
+  lint 0 · typecheck 0 · test 0 · build 0 with the dead-URI posture (`/dashboard`
+  and `/ui` register as `◐ Partial Prerender`, `ƒ Proxy (Middleware)` intact) ·
+  test:e2e 0 (6/6; `/ui` auto-derived into the anonymous crawl).
 
 ## Spec Change Log
 
