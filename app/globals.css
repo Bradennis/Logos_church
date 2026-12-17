@@ -37,6 +37,10 @@
   --color-success: #4E9F6B;
   --color-warning: #E4B33C;
   --color-danger: #B0472F;
+  /* Handoff exception (Story 1.4): the shell search pill's #322C6B (design-handoff/
+     AGENTS.md "Global shell") exists in NO token file; this is the single
+     sanctioned hex addition for the story (spec 1.4 Design Notes). */
+  --color-search-pill: #322C6B;
 
   /* tailwind.theme.json: theme.extend.fontFamily — family names resolve through
      next/font variables (app/layout.tsx), per the "fonts via next/font" pin. */

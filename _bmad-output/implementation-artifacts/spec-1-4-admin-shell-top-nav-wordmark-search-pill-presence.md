@@ -74,15 +74,15 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.p
 
 **Execution:**
 
-- [ ] `app/globals.css` — add `--color-search-pill: #322C6B` to @theme with a one-line handoff-exception comment.
-- [ ] `src/components/ui/nav.ts` + `nav.test.ts` — `NAV_ITEMS` (label+href, handoff order) + pure `isActive(pathname, href)` segment-prefix matcher; unit tests: exact, nested prefix, unrelated, case-sensitivity, root.
-- [ ] `src/components/ui/top-nav.tsx` — `'use client'` (`usePathname`): 64px indigo-900 bar; wordmark "Logos" → `/dashboard`; 8 items (active = white text + 4px gold underline); right: static pill field + 40px avatar (initials prop from the layout).
-- [ ] `src/components/ui/button.tsx` — UX-DR3 variants: primary (indigo-700/white), gold (#D9A22B + dark ink), secondary (card fill + line border), danger (danger text); token classes only; variant→class map pure + colocated test.
-- [ ] `src/components/ui/kpi-card.tsx` — UX-DR4: 12px/600 uppercase letterspaced label → 28px/700 number (tabular-nums, accent for money) → 13px delta (success/warning/danger).
-- [ ] `app/(shell)/layout.tsx` — server layout: best-effort `getSession` → initials (name → email local-part → neutral); `TopNav` + content wrapper `mx-auto max-w-[var(--content-max)]`; never throws on avatar-read failure; no `data-theme`.
-- [ ] `app/(shell)/dashboard/page.tsx` — reduce to placeholder content (wrapper moves to the layout).
-- [ ] `app/(shell)/ui/page.tsx` — visual test page: all four button variants, KPI-card examples (static `GH₵ ` money string, delta lines), card-styled surface (`bg-card rounded-card border-line`); guarded route.
-- [ ] Implementation Notes — append the live-verification checklist (authenticated: nav on every admin route, active state, wordmark, pill, avatar initials; PNG side-by-side vs `screens/screen-dashboard.png`; `/ops` + `/login` unchanged) before review handoff.
+- [x] `app/globals.css` — add `--color-search-pill: #322C6B` to @theme with a one-line handoff-exception comment.
+- [x] `src/components/ui/nav.ts` + `nav.test.ts` — `NAV_ITEMS` (label+href, handoff order) + pure `isActive(pathname, href)` segment-prefix matcher; unit tests: exact, nested prefix, unrelated, case-sensitivity, root.
+- [x] `src/components/ui/top-nav.tsx` — `'use client'` (`usePathname`): 64px indigo-900 bar; wordmark "Logos" → `/dashboard`; 8 items (active = white text + 4px gold underline); right: static pill field + 40px avatar (initials prop from the layout).
+- [x] `src/components/ui/button.tsx` — UX-DR3 variants: primary (indigo-700/white), gold (#D9A22B + dark ink), secondary (card fill + line border), danger (danger text); token classes only; variant→class map pure + colocated test.
+- [x] `src/components/ui/kpi-card.tsx` — UX-DR4: 12px/600 uppercase letterspaced label → 28px/700 number (tabular-nums, accent for money) → 13px delta (success/warning/danger).
+- [x] `app/(shell)/layout.tsx` — server layout: best-effort `getSession` → initials (name → email local-part → neutral); `TopNav` + content wrapper `mx-auto max-w-[var(--content-max)]`; never throws on avatar-read failure; no `data-theme`.
+- [x] `app/(shell)/dashboard/page.tsx` — reduce to placeholder content (wrapper moves to the layout).
+- [x] `app/(shell)/ui/page.tsx` — visual test page: all four button variants, KPI-card examples (static `GH₵ ` money string, delta lines), card-styled surface (`bg-card rounded-card border-line`); guarded route.
+- [x] Implementation Notes — append the live-verification checklist (authenticated: nav on every admin route, active state, wordmark, pill, avatar initials; PNG side-by-side vs `screens/screen-dashboard.png`; `/ops` + `/login` unchanged) before review handoff.
 
 **Acceptance Criteria:**
 
@@ -93,6 +93,56 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.p
 - Given the 1.1/1.3 gates, when `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` run, then all exit 0 (the crawl now includes auto-derived `/ui`).
 
 ## Implementation Notes
+
+- **2026-12-17 — implementation landed.** Files: `app/globals.css`
+  (`--color-search-pill: #322C6B` in @theme + handoff-exception comment);
+  `src/components/ui/nav.ts` + `nav.test.ts`; `src/components/ui/top-nav.tsx`;
+  `src/components/ui/button.tsx` + `button.test.ts`; `src/components/ui/kpi-card.tsx`;
+  `src/components/ui/initials.ts` + `initials.test.ts` (ADDED beyond the task list:
+  the avatar derivation is pure so the I/O matrix's name → local-part → neutral
+  chain is unit-pinned under the src-only vitest include; the layout consumes it);
+  `app/(shell)/layout.tsx`; `app/(shell)/dashboard/page.tsx` (reduced);
+  `app/(shell)/ui/page.tsx`.
+- **cacheComponents wiring:** the layout's session read sits behind its own
+  `<Suspense>` boundary (layout.md's requirement under `cacheComponents`), fallback
+  `<TopNav initials={null} />`. Build output confirms the contract: `/dashboard` and
+  `/ui` prerender as `◐ Partial Prerender` — the static shell (full nav) streams
+  first and the session-driven avatar swaps in after hydration. Observed live:
+  neutral avatar at first paint, initials after the stream swaps.
+- **Gates (final tree, 2026-12-17):** `pnpm lint` 0 · `pnpm typecheck` 0 ·
+  `pnpm test` 0 (109 tests / 11 files; new: nav, initials, button) · `pnpm build` 0
+  with MONGODB_URI reachable AND 0 with a dead URI override (1.1 boot gate posture) ·
+  `pnpm test:e2e` 0 in both postures (6 tests; `/ui` auto-derived into the anonymous
+  crawl, first hop 3xx → `/login`).
+- **PNG-read values (text-unspecified; logged per spec):** wordmark 24px/700
+  (scale lg) white — first pass used 20px and was corrected after side-by-side;
+  inactive nav `text-indigo-200`, active white + `border-b-4 border-gold` +
+  `aria-current="page"`; search pill `rounded-control` (PNG shows a ~10px-radius
+  field, not a full stadium), 36px tall × 208px wide, `placeholder:text-indigo-200`;
+  avatar bg `bg-indigo-500` (PNG circle matches the indigo family — reused, no
+  second hex), neutral state `bg-indigo-700`.
+- **Live verification (real Chromium vs `next start`, authenticated as
+  `story14-verify@logoschm.dev` — a verification staff user created via
+  `pnpm seed:staff` during this run; owner may prune):**
+  - [x] `/dashboard`: wordmark "Logos" → `/dashboard`; 8 items in handoff order;
+        Dashboard active (white + 4px gold underline), other 7 inactive; computed
+        bar 64px `rgb(33,28,79)`; pill static (`readOnly`, out of tab order) on
+        `rgb(50,44,107)` = `--color-search-pill`; 40px avatar with initials.
+  - [x] `/ui`: all four button variants + KPI cards (success/warning/danger deltas,
+        accent money) render token-only; no nav item active; money strings static
+        `GH₵ ` with the thin space (U+2009, verified by codepoint).
+  - [x] Wordmark click from `/ui` client-navigates to `/dashboard`.
+  - [x] `/ops` authenticated: no shell chrome (no Primary nav, no wordmark link);
+        `/login` anonymous: unchanged 200.
+  - [x] Anonymous `/ui`: 3xx → `/login` (crawl first-hop pin + browser follow-through).
+  - [x] PNG side-by-side vs `design-handoff/screens/screen-dashboard.png` at 1440px:
+        nav order, active underline, pill geometry and avatar match; remaining
+        deltas are nav item spacing (slightly wider than the PNG, within reasonable
+        fidelity) and the avatar initials (session data, not design data).
+- **Observations (pre-existing, out of scope):** every HTML page logs a
+  `/favicon.ico` 404 in the console (no icon file in `app/`; the AD-10 crawl does
+  not cover it). The live-check driver scripts are throwaways in the OS temp dir,
+  not part of the repo e2e suite.
 
 ## Spec Change Log
 

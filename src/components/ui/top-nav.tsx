@@ -1,0 +1,79 @@
+'use client'
+
+// Story 1.4 — the admin shell top bar (handoff "Global shell"): 64px
+// indigo-900 bar, wordmark "Logos" left → /dashboard, the 8 nav items
+// (active = white text + 4px gold underline, via usePathname + the pure
+// isActive matcher), and right: the presence-only search pill + the 40px
+// avatar. Client component because usePathname is; every color/geometry is a
+// token class (AD-12) — the single new hex lives in app/globals.css.
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { isActive, NAV_ITEMS } from './nav'
+
+const BAR_CLASS = 'bg-indigo-900'
+const INNER_CLASS = 'flex h-[var(--topbar-h)] items-center px-6'
+// PNG side-by-side: the wordmark reads at the scale's 24/700 lg size.
+const WORDMARK_CLASS = 'text-2xl font-bold text-white'
+const NAV_CLASS = 'ml-10 flex h-full items-center'
+const ITEM_BASE_CLASS =
+  'flex h-full items-center border-b-4 px-3 text-sm'
+const ITEM_ACTIVE_CLASS = `${ITEM_BASE_CLASS} border-gold font-semibold text-white`
+const ITEM_IDLE_CLASS = `${ITEM_BASE_CLASS} border-transparent text-indigo-200`
+const RIGHT_CLASS = 'ml-auto flex items-center gap-4'
+// Presence only (Story 2.4 owns behavior): a static field with no handler and
+// out of the tab order — prototype_graph.json records no pill interaction.
+const PILL_CLASS =
+  'h-9 w-52 rounded-control bg-search-pill px-3 text-sm text-white placeholder:text-indigo-200 focus:outline-none'
+const AVATAR_BASE_CLASS =
+  'flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white'
+// Avatar bg read from the PNG: the circle matches the indigo family — reuse
+// indigo-500, no second hex (spec 1.4 Design Notes). Neutral (no initials)
+// falls back to the darker indigo-700.
+const AVATAR_INITIALS_CLASS = 'bg-indigo-500'
+const AVATAR_NEUTRAL_CLASS = 'bg-indigo-700'
+
+export function TopNav({ initials }: { initials: string | null }) {
+  const pathname = usePathname()
+  return (
+    <header className={BAR_CLASS}>
+      <div className={INNER_CLASS}>
+        <Link href="/dashboard" className={WORDMARK_CLASS}>
+          Logos
+        </Link>
+        <nav aria-label="Primary" className={NAV_CLASS}>
+          {NAV_ITEMS.map((item) => {
+            const active = isActive(pathname, item.href)
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={active ? ITEM_ACTIVE_CLASS : ITEM_IDLE_CLASS}
+              >
+                {item.label}
+              </Link>
+            )
+          })}
+        </nav>
+        <div className={RIGHT_CLASS}>
+          <input
+            type="search"
+            placeholder="Search…"
+            aria-label="Search"
+            readOnly
+            tabIndex={-1}
+            className={PILL_CLASS}
+          />
+          <span
+            aria-hidden="true"
+            className={`${AVATAR_BASE_CLASS} ${
+              initials ? AVATAR_INITIALS_CLASS : AVATAR_NEUTRAL_CLASS
+            }`}
+          >
+            {initials ?? ''}
+          </span>
+        </div>
+      </div>
+    </header>
+  )
+}
