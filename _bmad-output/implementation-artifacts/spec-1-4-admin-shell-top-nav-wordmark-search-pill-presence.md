@@ -1,0 +1,123 @@
+---
+title: '1.4 Admin shell — top nav, wordmark, search pill presence'
+type: 'feature'
+created: '2026-12-17'
+status: 'in-progress'
+route: 'dispatch'
+review_loop_iteration: 0
+baseline_commit: '39ab58cc5a4f0a27972901321cf9264cec9041ce'
+context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.png']
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** The app has no admin chrome: a placeholder dashboard, no `(shell)` layout, no nav, wordmark, or search pill, and no `components/ui` button/KPI system — FR-2 / UX-DR2–DR4 are unbuilt, so nothing is one click away anywhere.
+
+**Approach:** A new `app/(shell)/layout.tsx` server layout composes a token-only top nav (64px `--color-indigo-900`; wordmark "Logos" left → `/dashboard`; 8 items in handoff order; active = white text + 4px `--color-gold` underline via a `usePathname` client component; right: static search-pill field `#322C6B` + 40px avatar with best-effort session-user initials), a new `src/components/ui/` (buttons primary/gold/secondary/danger + KPI-card per UX-DR3/DR4), and a guarded `/ui` visual test page under `(shell)`.
+
+## Boundaries & Constraints
+
+**Always:**
+
+- Token-only styling: every color/geometry via `@theme` tokens + existing CSS vars. The single new hex is `--color-search-pill: #322C6B` added to `app/globals.css` @theme — a documented handoff exception (no token file contains it).
+- Nav item order per the handoff PNG: Dashboard, People, Tags, Groups, Events, Contributions, Follow-Ups, Forms. (The epics' prose list orders Contributions earlier; the handoff is the frozen ground truth per root AGENTS.md.)
+- Wordmark reads "Logos" (root override of the handoff's "Logo") and links to `/dashboard`.
+- `(shell)` covers admin light routes only; `/ops` and `/login` stay chrome-less per their groups; no `data-theme` is ever set here (1.5 owns dark).
+- Search pill is presence only: a static "Search…" field, no behavior, no handler (Story 2.4).
+- Nav targets: all 8 items carry correct hrefs to their Epic 2+ routes; until those stories land, a click reaches Next's authenticated 404 — no placeholder pages (owner decision 2026-12-17).
+- Avatar is decorative best-effort: a failed session read → neutral placeholder, never blocks render, never a security gate (1.3's guard remains the only auth gate).
+- KPI money demo text on the test page is a static `GH₵ ` string (root currency override); `core/money.formatCedis` arrives in 1.7 — no money-render logic here.
+
+**Never:**
+
+- Edit `design-handoff/` (frozen ground truth).
+- Place hex literals outside `app/globals.css` (eslint bans them, arbitrary values included).
+- Build search behavior, modals, real data fetching, or Epic 2+ route pages.
+- Set `data-theme`, dark styles, or Space Grotesk in the shell (1.5's territory).
+- Weaken or wrap the 1.3 guard/proxy/crawl files.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Active state — exact | pathname `/dashboard` | Dashboard item white + 4px gold underline; other 7 inactive | N/A |
+| Active state — nested | pathname `/people/123` (future route) | People item active via segment-prefix match | N/A |
+| Active state — unrelated | pathname `/ui` | No nav item active (test page is not one of the 8) | N/A |
+| Avatar — valid session | layout render, session present | 40px avatar, session user initials (name → email local-part fallback) | N/A |
+| Avatar — read fails | getSession throws/absent in layout | Neutral placeholder avatar; page renders fully; no 500 | catch → placeholder; guard already gated the route |
+| Pill | any admin route | Static `--color-search-pill` field, "Search…" placeholder, no interaction | N/A |
+| Wordmark | click "Logos" | Client-navigates to `/dashboard` (graph: all 9 admin screens) | N/A |
+| /ui crawl | anonymous GET `/ui` | Auto-derived by the 1.3 crawl → 3xx `/login` | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `app/layout.tsx` — root layout: Sora/Space Grotesk fonts, `body.bg-page`; do not change.
+- `app/(shell)/dashboard/page.tsx` — placeholder; L1 comment reserves the shell for 1.4; its `main.mx-auto max-w-[var(--content-max)]` wrapper moves to the new layout (page keeps placeholder content as children).
+- `app/(ops)/ops/page.tsx`, `app/(auth)/login/page.tsx` — chrome-less; do not change.
+- `app/globals.css` — @theme L19–50 (`--color-indigo-900` #211C4F, `--color-gold` #D9A22B, page/card/line, radius set), `:root` `--topbar-h: 64px` / `--content-max: 1440px` L53–57; add `--color-search-pill` here (only hex-legal file).
+- `src/features/auth/components/login-form.tsx` — the repo's only `'use client'`; hoisted class-string consts (L24–26), primary button `rounded-control bg-indigo-700 hover:bg-indigo-900` (L34) — mirror this pattern.
+- `eslint.config.mjs` — hex rule L20–55 (all non-test TS/JS, unanchored — catches arbitrary values); zones L64–83 cover `src/core|features|migration` only → `src/components/ui/` is unrestricted.
+- `vitest.config.ts` — src-only include (component tests colocate under `src/`), `@` alias present (added in 1.3).
+- `e2e/auth-crawl.spec.ts` — `deriveRoutes()` L52–67 strips `(groups)` → `/ui` auto-joins anonymous coverage; staleness guard L70–77 unaffected.
+- `design-handoff/AGENTS.md` — L53–56 shell chrome, L57 buttons, L59 KPI pattern, L66–70 type scale. `design-handoff/screens/screen-dashboard.png` — visual ground truth (nav order, "Search…" placeholder, "PA" avatar, gold money numbers). `design-handoff/prototype_graph.json` — wordmark → /dashboard on all 9 admin screens; no pill/avatar interactions (static per graph).
+- `design-handoff/tokens.css` — L12 indigo-900, L16 gold, L24–25 geometry vars. `#322C6B` exists in NO token file (nearest: brand indigo-800 #2A2560 — not the spec'd value).
+- `ARCHITECTURE-SPINE.md` L190 `(shell)/` = admin light layout; L199 `src/components/ui/` = shell + modal primitives + kpi-card; L222 maps Shell/nav/theming → `app/(shell)` + `components/ui` (AD-12, NFR-X1).
+- Next 16 docs: `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/layout.md` (group conventions L143), `.../02-components/link.md`, `.../04-functions/use-pathname.md` (+ `use-selected-layout-segment(s).md`).
+- 1.3 carry-overs: the guard fronts all routes (nav renders post-auth only); prefetch amplification (8-item nav × `getSession`) is recorded in 1.3's Design Notes — hardening is 9.4; the layout's avatar read adds one more `getSession` per authenticated navigation — same accepted posture.
+- `reconcile-design-handoff.md` L8 + L48–68 — shell chrome spec + per-screen nav order (People, Tags, Groups, Events, Contributions, Follow-Ups, Forms).
+
+## Tasks & Acceptance
+
+**Execution:**
+
+- [ ] `app/globals.css` — add `--color-search-pill: #322C6B` to @theme with a one-line handoff-exception comment.
+- [ ] `src/components/ui/nav.ts` + `nav.test.ts` — `NAV_ITEMS` (label+href, handoff order) + pure `isActive(pathname, href)` segment-prefix matcher; unit tests: exact, nested prefix, unrelated, case-sensitivity, root.
+- [ ] `src/components/ui/top-nav.tsx` — `'use client'` (`usePathname`): 64px indigo-900 bar; wordmark "Logos" → `/dashboard`; 8 items (active = white text + 4px gold underline); right: static pill field + 40px avatar (initials prop from the layout).
+- [ ] `src/components/ui/button.tsx` — UX-DR3 variants: primary (indigo-700/white), gold (#D9A22B + dark ink), secondary (card fill + line border), danger (danger text); token classes only; variant→class map pure + colocated test.
+- [ ] `src/components/ui/kpi-card.tsx` — UX-DR4: 12px/600 uppercase letterspaced label → 28px/700 number (tabular-nums, accent for money) → 13px delta (success/warning/danger).
+- [ ] `app/(shell)/layout.tsx` — server layout: best-effort `getSession` → initials (name → email local-part → neutral); `TopNav` + content wrapper `mx-auto max-w-[var(--content-max)]`; never throws on avatar-read failure; no `data-theme`.
+- [ ] `app/(shell)/dashboard/page.tsx` — reduce to placeholder content (wrapper moves to the layout).
+- [ ] `app/(shell)/ui/page.tsx` — visual test page: all four button variants, KPI-card examples (static `GH₵ ` money string, delta lines), card-styled surface (`bg-card rounded-card border-line`); guarded route.
+- [ ] Implementation Notes — append the live-verification checklist (authenticated: nav on every admin route, active state, wordmark, pill, avatar initials; PNG side-by-side vs `screens/screen-dashboard.png`; `/ops` + `/login` unchanged) before review handoff.
+
+**Acceptance Criteria:**
+
+- Given any admin route renders authenticated, when the shell mounts, then the top nav shows wordmark "Logos" + all 8 items in handoff order + search pill + 40px avatar; the active item shows white text + 4px gold underline.
+- Given nav/wordmark clicks, when the target exists (`/dashboard`), then client navigation lands correctly; the 7 not-yet-built items reach their Epic 2+ routes' authenticated 404 until those stories land (owner decision).
+- Given `/ui`, when rendered, then all four button variants + the KPI-card pattern render token-only per UX-DR3/DR4; PNG side-by-side fidelity is logged in Implementation Notes.
+- Given the avatar session read fails, when the layout renders, then a neutral avatar shows, the page renders fully, and no 500 occurs (guard remains the gate).
+- Given the 1.1/1.3 gates, when `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` run, then all exit 0 (the crawl now includes auto-derived `/ui`).
+
+## Implementation Notes
+
+## Spec Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+- **Nav-order tie-break:** epics.md L280's prose lists Contributions before Tags; the handoff PNG + the reconcile's per-screen listings agree on …Tags, Groups, Events, Contributions…. Root AGENTS.md: the app is built to match the handoff → PNG order wins; review must not "fix" it back to the prose order.
+- **#322C6B token:** the handoff names a color no token file contains; globals.css @theme is the only hex-legal mechanism (eslint rule), so `--color-search-pill` is this story's single sanctioned hex addition. Avatar bg: read from the PNG during implementation; if it matches an existing indigo-family token, reuse it — no second hex.
+- **Avatar best-effort:** a decorative read only; 1.3's guard stays the sole auth gate; the extra `getSession` per authenticated navigation extends 1.3's recorded prefetch-amplification posture (hardening 9.4).
+- **Test page at `/ui`:** under `(shell)` → authenticated + auto-joined by the crawl (no public surface); dev-facing, not in the nav.
+- **Money demo strings:** static `GH₵ ` text on the test page; 1.7's `formatCedis` becomes the renderer for real data later — do not pre-build money logic.
+
+## Verification
+
+**Commands:**
+
+- `pnpm lint` -- expected: exit 0 (no hex outside globals.css; zones clean)
+- `pnpm typecheck` -- expected: exit 0
+- `pnpm test` -- expected: exit 0 incl. new nav/button unit tests (vitest stays src-only)
+- `pnpm build` -- expected: exit 0 with `MONGODB_URI` unreachable (1.1 boot gate)
+- `pnpm test:e2e` -- expected: crawl green against fresh build+start; `/ui` auto-derived → 3xx `/login`; the existing 6 tests unchanged
+
+**Manual checks (live, Atlas — appended to Implementation Notes):**
+
+- Sign in as seeded staff → `/dashboard` + `/ui` render with the full nav; active item white + 4px gold underline; wordmark "Logos" → `/dashboard`; pill static; avatar shows initials
+- `/ops` and `/login` render unchanged (no chrome leakage)
+- Side-by-side PNG comparison vs `design-handoff/screens/screen-dashboard.png`; deviations logged (wordmark size/weight, pill radius/height, avatar bg are read from the PNG — unspecified in text)
