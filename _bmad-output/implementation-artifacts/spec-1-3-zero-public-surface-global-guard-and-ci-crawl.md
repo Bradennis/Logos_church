@@ -1,0 +1,162 @@
+---
+title: '1.3 Zero public surface — global guard and CI crawl'
+type: 'feature'
+created: '2026-12-17'
+status: 'in-progress'
+route: 'dispatch'
+review_loop_iteration: 0
+baseline_commit: '1fbfb0ba86521c7856ef8565215f937c9681f32d'
+context:
+  - '_bmad-output/implementation-artifacts/epic-1-context.md'
+  - '_bmad-output/planning-artifacts/architecture/architecture-Logos-ChM-2026-11-25/ARCHITECTURE-SPINE.md'
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** Every route renders for anyone who knows its URL — the v1 conviction "staff-only, zero public surface" (AD-10, NFR-S1) is structural intent with no enforcement. Story 1.2 proved sessions; nothing yet requires them.
+
+**Approach:** A root-level Next 16 `proxy.ts` (always-on, Node runtime) guards every request outside an allowlist of exactly `/login` + static assets, validating sessions through better-auth's in-process API — no HTTP handler mounted (AD-3). A Playwright crawl derives the route tree from `app/` and asserts the unauthenticated redirect on every non-allowlisted path, including unknown paths; it runs as a push/PR workflow against the confirmed GitHub remote. Session expiry mid-work returns to sign-in (FR-1).
+
+## Boundaries & Constraints
+
+**Always:**
+- `proxy.ts` lives at the project root (same level as `app/`), single per project, thin: `config.matcher` as an **inline literal** — Next 16's build-time analysis ignores non-constant values (proxy.md L138: "Dynamic values such as variables will be ignored"), so an imported matcher constant would silently disable the static exclusions, redirect CSS/JS, and leave the crawl falsely green. Policy (allowlist constant, path classification, session check, redirect decision) lives in `src/core/auth/guard.ts`, unit-testable; the allowlist constant is snapshot-pinned against enumerated fixtures per architecture adversarial review U-3 (`reviews/review-adversarial.md` L110–112).
+- Allowlist is exactly `/login` + static assets (`_next/static`, `_next/image`, `favicon.ico`) per the Story 1.3 AC (epics L264). The matcher must NOT exclude `/api` wholesale — the crawl pins that with an `/api` probe; the 9.3 backup route takes its allowlist entry then. **Logged deviation from AD-10 / epic-context** (which list sign-out in the allowlist): a Server-Action sign-out POSTs to the guarded page URL (1.2 precedent: sign-in POSTs to `/login`), so an Action-based sign-out needs no allowlist entry; one would only exist for a standalone sign-out route/handler, and no story's AC ships that surface yet.
+- Session validation via `auth.api.getSession({ headers })` — never hardcode cookie names (better-auth owns the dev/prod `__Secure-`/`__Host-` prefixes), never mount `auth.handler` (AD-3; epics: `api/backup` is the ONLY API route; the handler stays unmounted permanently — 1.2's checklist step 6 is recorded permanently N/A).
+- The redirect/pass decision is a pure function in `guard.ts`; all four quadrants are unit-pinned — an allowlisted path passes with OR without a session (authenticated `/login` renders the form; no redirect to `/dashboard`), a non-allowlisted path passes only with a validated session.
+- Fail-CLOSED: a cookie that fails validation (e.g. DB unreachable) is unauthenticated → `/login`. A broken lock never becomes an open door (contrast the rate limiter's documented fail-open). The FIRST validation throw per process is logged — deduped, operator-safe JSON (1.2 breadcrumb style: never cookie values or credentials) — so persistent misconfiguration (e.g. a rotated `BETTER_AUTH_SECRET`) leaves an operator signal without a per-request log storm.
+- Path-classification normalization: never percent-decode, never collapse a leading `//` — `/log%69n` and `//login` are guarded; trailing slash normalizes (except root); case-sensitive exact segment match.
+- No DB connection at import/build time — the 1.1 boot gate stays green (`pnpm build` exits 0 with unreachable DB). The no-cookie zero-DB property is better-auth's verified internal (session.mjs L49: no cookie token → null before the adapter; `cookieCache` off by default) and is pinned **empirically**: the e2e suite must pass with `MONGODB_URI` unreachable.
+- Redirect shape: `NextResponse.redirect(new URL('/login', req.nextUrl))`; protected content never renders ahead of the redirect.
+- Crawl assertion mechanics are pinned: `APIRequestContext` with `maxRedirects: 0`, asserting the FIRST hop is 3xx + `Location: /login` (a naive `page.goto` follows redirects and would pass even if the guard regressed). `playwright.config.ts` sets `reuseExistingServer: false` unconditionally — a stray server on :3000 must fail loudly, never be silently reused (the AC requires a fresh production build).
+- New devDeps exact-pinned (repo convention): `@playwright/test@1.65.2` — the spine stack table (L180) pins Playwright 1.65.x — chromium only. Browsers via explicit `pnpm exec playwright install chromium` (pnpm's `onlyBuiltDependencies` blocks unlisted postinstalls).
+- E2E prerequisite: the four env keys must be PRESENT (`next.config.ts` + instrumentation fail-fast at boot); values may be unreachable. CI supplies inline dummy-but-schema-valid values — no secrets, because the crawl is unauthenticated by design.
+- Vitest stays src-only (`include: src/**/*.test.{ts,tsx}`); `e2e/*.spec.ts` run only under Playwright (`pnpm test:e2e`).
+
+**Never:**
+- No sign-out surface in this story — no UI exists in the handoff or in any shell story's AC (1.4 defines an avatar circle only); it arrives with whichever story ships the sign-out surface. No `/sign-out` route, no handler mount for it.
+- No `/kiosk/*` or `/give` allowlist entries — logged deviations, not built in v1; building them later renegotiates AD-10.
+- No `app/api/**` routes; the exported `handler` stays unmounted (its comment gets corrected to the permanent-N/A wording).
+- No authenticated→`/dashboard` redirect on `/login`, no return-to/callback param (not in the AC — the cited authentication.md example does exactly this; do not copy it — the four-quadrant pin guards the choice).
+- No prefetch/RSC exclusion in the matcher: prefetches passing the guard is deliberate (a cached RSC payload could render for an expired session with no re-check). Cost is recorded in Design Notes.
+- Metadata routes (`robots.ts`, `manifest.ts`, image exports) default to GUARDED if ever added — v1 has no public metadata; making one public is an explicit allowlist decision, never a side effect.
+- No per-action (DAL-style) session checks yet — proxy is AD-10's enforcement point for v1; the first protected mutation surface (Epic 2) adds its own checks. No visual changes; `design-handoff/` untouched; no new hex/fonts.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Unauthenticated GET, known protected path (`/`, `/dashboard`, `/ops`) | no session cookie | 3xx `Location: /login`; no protected content | N/A |
+| Unauthenticated GET, unknown path (`/nope`, deep subpaths, `/api/anything`) | no cookie | same 3xx → `/login` (proxy runs before route resolution/404; the `/api` probe pins no-exclusion) | N/A |
+| Unauthenticated GET `/login` | — | 200 form; no redirect loop | N/A |
+| Authenticated GET `/login` | valid session cookie | form renders — no `/dashboard` redirect (Never rule, quadrant-pinned) | N/A |
+| Authenticated GET, protected path | valid session cookie | pass-through; route renders | server-side-expired/revoked session → getSession null → 3xx `/login` |
+| Cookie present, validation throws | DB unreachable mid-session | fail-closed: 3xx `/login`; no 500 | first throw per process logged (deduped, operator-safe); later throws silent |
+| Static asset request | `/_next/static/*`, `/favicon.ico` | guard never runs (inline-literal matcher excludes); crawl pins a real asset → 200 | N/A |
+| Server Action POST to `/login` | 1.2 sign-in action | passes through (allowlisted page URL) | N/A |
+| Classification edges | `/login/`, `/LOGIN`, `/login/x`, `//login`, `/log%69n` | trailing slash normalized (except root); case-sensitive; never decoded; `//` never collapsed; nested/unknown → guarded | pinned by unit fixtures |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md` — proxy contract: root placement (L25), single file + default/`proxy` export (L60), **L138 matcher values must be constants — dynamic values ignored at build time**, Node-only runtime (L255–257), runs before filesystem/404 resolution (L240–249), without a matcher it runs on static files too (L77). `unstable_doesMiddlewareMatch` exists (L734) but is NOT adopted: vitest is src-only and the e2e probes pin the real built behavior.
+- `node_modules/next/dist/docs/01-app/02-guides/authentication.md` L1026–1127 — the official optimistic-check pattern; **its L1061–1068 example redirects authenticated users off public routes — the opposite of this spec's Never rule. Cite for mechanics only, never copy its behavior.**
+- `node_modules/better-auth/dist/api/routes/session.mjs` L49 — no session cookie token → null before any adapter call (the zero-DB short-circuit; dependency behavior, verified, not ours to unit-test).
+- `src/core/auth/index.ts` — better-auth instance; reuse `auth` for `getSession`. `handler` export (L82–84) stays unmounted; correct its stale comment. `SESSION_EXPIRES_IN_SECONDS = 12h` is what the expiry live-check keys off.
+- `app/page.tsx` — `/` → `redirect('/dashboard')`; untouched (guard fronts it). `app/(auth)/login/page.tsx` — the only public page; untouched.
+- `vitest.config.ts` — src-only include → guard unit tests colocate in `src/core/auth/`; `vitest.setup.ts` already sets the four env keys.
+- `eslint.config.mjs` — zones don't touch root files or core-external imports; hex ban applies to all non-test TS.
+- `package.json` / `pnpm-workspace.yaml` — scripts `dev/build/start/lint/typecheck/test/seed:staff`; add `test:e2e`. `onlyBuiltDependencies: [esbuild, unrs-resolver]` — add `@playwright/test` only if its install demands it.
+- `e2e/README.md` — "empty in Story 1.1" → becomes the crawl's home. `.gitignore` L24–27 already reserves `test-results/`, `playwright-report/`, `playwright/.cache/`.
+- `reviews/review-adversarial.md` U-3 (L110–112) — the allowlist-constant snapshot requirement; also notes allowlisted routes get their own authz tests (9.3 scope, not ours).
+- Patterns to mirror from 1.2: `actions.test.ts` (vi.mock the auth module — DB-free units), `rate-limit.ts` honest-guarantee comment style, operator-safe breadcrumb logging, deferred live-checklist pattern.
+- Git remote confirmed 2026-12-17: `https://github.com/Bradennis/Logos_church.git` (empty at confirmation) — the CI workflow task targets it.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `package.json` + lockfile — add `@playwright/test@1.65.2` (exact pin, spine stack table L180) + script `"test:e2e": "playwright test"` — the suite epics L1089 starts here.
+- [ ] `playwright.config.ts` — testDir `e2e`, chromium-only project, webServer `next build && next start` on :3000 (timeout ≥180s), `reuseExistingServer: false` unconditionally (a port conflict must fail loudly — never silently crawl a stray dev/stale server).
+- [ ] `src/core/auth/guard.ts` — `PUBLIC_PATHS` allowlist constant + `classifyPath(pathname)` (trailing-slash normalization; never percent-decode; never collapse `//`; case-sensitive exact segments) + pure `decide(classification, hasSession)` + `requireSession(request)` → `auth.api.getSession({ headers })`: absent/invalid → null; throw → null + one deduped operator-safe log line per process.
+- [ ] `proxy.ts` (root) — `config.matcher` as an inline literal excluding `_next/static|_next/image|favicon.ico` (never an imported variable); non-allowlisted + no session → `NextResponse.redirect(new URL('/login', req.nextUrl))`; else pass.
+- [ ] `src/core/auth/guard.test.ts` — allowlist snapshot fixtures (U-3) + classification edges (`/login/`, `/LOGIN`, `/login/x`, `//login`, `/log%69n`, unknown paths) + all four decision quadrants (authenticated+`/login` → pass is the key case) + `requireSession` with the auth module mocked: valid / expired / absent / throwing→fail-closed+single-log. DB-free.
+- [ ] `e2e/auth-crawl.spec.ts` — derive routes walking `app/**` for `page.tsx`, `route.ts`, and metadata files (strip `(groups)`; `[param]` → sample segment; skip `@slot`/intercepting dirs). Assert via `APIRequestContext.get(url, { maxRedirects: 0 })`: every derived non-allowlisted path + unknown probes (`/definitely-not-a-route`, `/api/definitely-not-a-route`) → first-hop 3xx + `Location: /login`; `/login` → 200; a real `/_next/static/*` asset parsed from the `/login` HTML → 200 not 3xx; derived set must contain `/`, `/dashboard`, `/ops` (staleness guard — Stories 4.5/9.3/9.5 lean on this crawl).
+- [ ] `.github/workflows/e2e.yml` — on push/PR to `main`: checkout → Node 24 + corepack pnpm → `pnpm install` → `pnpm exec playwright install --with-deps chromium` → `pnpm test:e2e` with inline dummy-but-schema-valid env (ASSEMBLY_ID, `MONGODB_URI=mongodb://127.0.0.1:27017/logos-chm`, 32+ char BETTER_AUTH_SECRET, AUTH_URL=http://localhost:3000) — no secrets needed. First real run happens on the first push; until then the file is syntax-checked only.
+- [ ] `e2e/README.md` — purpose (AD-10 crawl now; the 129-interaction fidelity run grows per epic, completes 9.5), prerequisite (four env keys present — values may be unreachable), setup (`pnpm exec playwright install chromium`), run (`pnpm test:e2e`), CI status (workflow lands with this story; first run on push).
+- [ ] `src/core/auth/index.ts` — handler comment: unmounted by design and permanently (AD-3; the only HTTP surface in v1 is 9.3's `api/backup`); 1.2 live-checklist step 6 permanently N/A; sign-out, when shipped, arrives as a Server Action on its story.
+- [ ] Implementation Notes — append the live-verification checklist (Atlas session) before handing off review.
+
+**Acceptance Criteria:**
+- Given the allowlist of exactly `/login` + static assets, when an unauthenticated request hits any non-allowlisted path — including unknown paths and `/api/*` — then it redirects to `/login` with no protected content (crawl-proven on every derived route + probes, first-hop mechanics).
+- Given `pnpm test:e2e` against a fresh production build (`reuseExistingServer: false`), when the crawl runs with the four env keys present but the DB unreachable, then every non-allowlisted path asserts 3xx→`/login`, `/login` and a real static asset assert 200, and the run exits green — empirically pinning the DB-free design.
+- Given a valid session, when staff navigate protected routes, then pages render (no 1.2 regression); given an authenticated visit to `/login`, the form renders without a `/dashboard` redirect; given that session expires server-side mid-work, the next navigation lands on `/login` (live checklist).
+- Given a cookie whose validation fails, when a request arrives, then the guard fails closed to `/login`, logs the first throw once per process, and produces no 500 and no log storm.
+- Given the e2e workflow, when `main` is pushed or a PR opens, then the crawl runs in CI with inline dummy env (owner's first push is its first live run).
+- Given 1.1's gates, when `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` (unreachable DB) run, then all exit 0.
+
+## Implementation Notes
+
+## Spec Change Log
+
+- 2026-12-17: Pre-approval three-layer review (blind / edge-case / verification-gap; 27 findings, none false) → 16 amendments applied, 1 fix rejected with replacement (see Review Triage Log). Playwright re-pinned 1.66.0 → 1.65.2 per the spine stack table; CI workflow added after the owner confirmed the remote (Bradennis/Logos_church). No story-AC changes; no frozen-section renegotiations.
+
+## Review Triage Log
+
+Pre-approval review at the step-02 checkpoint (2026-12-17), three fresh-context reviewers against the spec draft at ~2,150 tokens. Layers: B = blind coherence, E = edge-case hunter, VG = verification-gap.
+
+| # | Finding (layer) | Verdict | Evidence & route |
+|---|-----------------|---------|------------------|
+| B1 | Playwright 1.66.0 contradicts the spine stack pin (1.65.x), deviation unlogged | true, high-impact | SPINE L180; npm: 1.65.2 is the 1.65-line latest. patch → pin `@playwright/test@1.65.2` |
+| B2 | Sign-out allowlist narrowing vs AD-10/epic-context unlogged; "arrives with 1.4" unsupported (1.4's AC never mentions sign-out; handoff defines only an avatar circle) | true | SPINE L101 + epic-context L35 vs epics L264. patch → logged deviation + Server-Action POSTs-to-page-URL rationale; "with 1.4" anchor removed |
+| B3 | E2E env prerequisite missing ("DB-free" ≠ "env-free"; boot fail-fasts without 4 keys) | true | next.config.ts L11 `loadEnv()`. patch → prerequisite in tasks + README + Verification (merged E4/VG7) |
+| B4 | `reuseExistingServer` wording self-contradictory; literal value never stated | true | patch → literal `false` unconditionally (merged E5/VG5) |
+| B5 | Redirect-assertion mechanics unpinned; `page.goto` follows redirects → false green | true | patch → `maxRedirects: 0` + first-hop 3xx/Location (merged E3) |
+| B6 | "Stories 4.5 get covered automatically" over-reach — 4.5's not-found AC is observable only authenticated | true | epics L616. patch → Design Notes softened; 4.5 owns its probe |
+| B7 | Provenance "(spine adversarial review…)" misattributed | partially true | the recommendation exists — `reviews/review-adversarial.md` U-3 L110–112 — not in the spine. patch → re-attribute; it strengthens the snapshot-fixture task |
+| E1 | Matcher could be "composed" via imported constant → build-time analysis ignores it → static assets redirected, crawl falsely green | true, HIGH | proxy.md L138 verbatim + L77. patch → inline-literal Always rule + real-static-asset crawl probe |
+| E2 | Matcher unpinnable: over-broad edit (e.g. copying docs' `api`-excluding example) silently removes coverage; vitest is src-only, crawl derives pages only | true, HIGH | proxy.md L96/L650 examples. patch → two e2e probes (`/api/*` → 3xx; real static asset → 200). `unstable_doesMiddlewareMatch` (L734) considered, rejected: experimental API + src-only vitest — e2e pins the real built behavior |
+| E5 | `reuseExistingServer` true locally → stray dev/stale server silently reused → crawl proves nothing about a production build | true | contradicts AC "fresh production build". patch → `false` unconditionally |
+| E6 | Derivation walks pages only: future `route.ts` (9.3), metadata routes, `[param]`/`@slot` segments invisible or garbage | true | patch → walker hardened (route.ts + metadata, `[param]` → sample, skip slots); metadata-guarded-by-default recorded as an explicit Never decision |
+| E7 | Percent-encoding fixture missing; a decoding normalizer would widen the allowlist | true | `nextUrl.pathname` keeps encodings. patch → `/log%69n` → guarded fixture + never-decode rule |
+| E8 | `//login` classification ambiguous (`new URL('//login', base)` parses host) | true | patch → pinned guarded; never collapse `//` |
+| E9 | Prefetch amplification: `partialPrefetching` + per-prefetch `getSession`; 8-item nav (1.4) multiplies Atlas lookups; matcher-skipping prefetches unsafe (cached RSC for expired sessions) | true | next.config.ts L18–19; authentication.md L1033. patch → Design Notes cost record + Never rule (no prefetch exclusion); hardening stays NFR-P1/9.4 |
+| E10 | Zero logging conflates outage with persistent misconfiguration (rotated secret → silent permanent bounce) | true | patch → deduped first-throw-per-process operator-safe log (composes with VG4's "no log flood") |
+| E11 | "CI crawl" with no CI: no `.github/`, no remote at review time; suite runs only when someone remembers | true | epics L267, epic-context L26 presume enforcement. owner then confirmed the remote (Bradennis/Logos_church) → decision flipped from defer to **add workflow now**: `.github/workflows/e2e.yml` task, inline dummy env (no secrets — unauthenticated crawl) |
+| VG1 | Never-rule "no authenticated→/dashboard redirect on /login" has no scheduled proof, and the cited authentication.md example does the forbidden thing | true, HIGH | authentication.md L1061–1068; crawl is cookie-less; proxy.ts invisible to src-only vitest. patch → pure decision function in guard.ts + four-quadrant unit pins |
+| VG3 | Matcher contract beyond pages unpinned (static pass-through + the frozen "no `/api` exclusion" 9.3 depends on) | true | merged into E2's two probes |
+| VG4 | AC4 fail-closed proven only against a mocked getSession; the real trigger (live cookie + DB down) is run by nothing scheduled | true | patch → live-checklist step: live cookie + unreachable MONGODB_URI + restart → 3xx /login, no 500, single log line (pairs with E10) |
+| VG5 | AC2's "fresh production build" mechanically unenforced while reuse is advisory | true | merged into E5 |
+| VG6 | "absent" fixture should assert `getSession` not called (pins zero-DB) | fix rejected, concern adopted | the fix would require the guard to read cookie names — violating the never-hardcode rule (better-auth owns prefixes; cookies/index.mjs L23/L282–298). Zero-DB is a dependency-internal verified at session.mjs L49; our tests pin the mapping, the suite pins the empirical property → AC2/Verification run e2e with unreachable DB |
+| VG7 | e2e README/Verification wording invites "setup-free" misreading | true | merged into B3 |
+| VG8 | 1.2's checklist step 6 ("re-run when 1.3 mounts the handler") is an obligation 1.3 silently never closes | true | 1.2 spec L105 + core/auth comment L82–84. patch → comment-fix task records permanent N/A (v1 never mounts `auth.handler`; only HTTP surface is 9.3's `api/backup`) + Implementation Notes line |
+| VG9 | Design Notes overclaim crawl coverage of 4.5 | true | merged into B6 |
+
+**Reviewer-confirmed sound (no action):** redirect-loop safety; classification fixtures for `/login/`, `/LOGIN`, `/login/x`; allowlist-drift snapshot; must-contain staleness guard vs the actual `app/` tree; `pnpm build` DB-safety; 1.2's unit-pinned regressions untouched; eslint zones genuinely unrestricted for root `proxy.ts`; `.gitignore` reservations; root-`/` classification; chunked-cookie/dev-prod prefix handling (better-auth owns); rate-limiter double-counting (proxy never touches the limiter).
+
+## Design Notes
+
+- **DB-validated sessions in proxy, against the docs' "optimistic checks only" advice:** the AC pins FR-1's expiry-mid-work return — cookie presence cannot detect server-side expiry/revocation. One indexed Atlas lookup per authenticated navigation is church-scale-fine (two laptops; M0 sized for it); latency hardening is NFR-P1 (9.4). The no-cookie path is DB-free (session.mjs L49 verified; `cookieCache` off by default), so crawls and anonymous traffic cost nothing — proven empirically by the suite passing with an unreachable DB.
+- **Prefetch amplification (accepted cost):** with `partialPrefetching: true`, every `<Link>` prefetch/hover on a protected route fires a `getSession`; the 1.4 shell's 8-item nav multiplies lookups per page. Matcher-side prefetch skipping is rejected: a guard that ignores prefetches could let a cached RSC payload render for an expired session with no re-check. Recorded here; hardening stays 9.4.
+- **Fail-closed vs 1.2's fail-open rate limiter:** deliberate contrast, recorded so review doesn't "fix" either into the other. During a DB outage the app is unusable anyway (every page needs data), so locking out costs nothing extra. The deduped first-throw log gives operators the misconfiguration signal without a per-request storm.
+- **Zero-DB claim layering:** the guard always calls `getSession` (cookie names are better-auth's business by design); the no-cookie short-circuit is their verified internal. Our unit tests pin the mapping (null → redirect; throw → fail-closed), the e2e suite pins the empirical property (green with unreachable DB). No "not called" assertion — it would force cookie-name reading.
+- **Forward contracts (not scope):** Next's docs warn proxy alone is never the full defense — matcher exclusions also skip Server Actions on excluded paths (ours exclude static assets only, so Action POSTs to page URLs remain guarded). The first protected mutation (Epic 2's actions) must add its own session check. The crawl derives from the `app/` tree, so future routes (Epic 2's `/people/[id]`, 9.3's `api/backup`) join the anonymous-side coverage automatically; 4.5's authenticated not-found shape is 4.5's own probe, not this crawl's claim.
+
+## Verification
+
+**Commands:**
+- `pnpm lint` -- expected: exit 0 (guard/proxy/e2e clean; no hex literals)
+- `pnpm typecheck` -- expected: exit 0
+- `pnpm test` -- expected: exit 0 incl. new `guard.test.ts` (vitest remains src-only)
+- `pnpm build` -- expected: exit 0 with `MONGODB_URI` unreachable (1.1 boot gate; guard must not connect at import/build time)
+- `pnpm exec playwright install chromium` (one-time), then `pnpm test:e2e` -- expected: crawl green against fresh build+start (`reuseExistingServer: false` — nothing may occupy :3000); repeat once with `MONGODB_URI` pointing nowhere -- still green (empirical DB-free pin)
+- `.github/workflows/e2e.yml` -- expected: valid YAML; first CI run occurs on the first push to `github.com/Bradennis/Logos_church` (owner action)
+
+**Manual checks (live, Atlas — one session, appended to Implementation Notes):**
+- Sign in as seeded staff → navigate `/`, `/dashboard`, `/ops` → all render (guard doesn't regress 1.2)
+- Authenticated visit to `/login` → form renders, no dashboard redirect
+- Expire that session server-side (`session.expiresAt` → past in Atlas) → next navigation lands on `/login`
+- Fail-closed: live cookie + `MONGODB_URI` unreachable + restart `next start` → navigate → 3xx `/login`, no 500, exactly one log line
+- Unknown path: unauthenticated → `/login`; authenticated → Next 404 (guard fronts auth, not routing)

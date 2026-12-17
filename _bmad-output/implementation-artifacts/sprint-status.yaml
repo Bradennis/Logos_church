@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 12-01-2026 13:24
-last_updated: 12-17-2026 08:28
+last_updated: 12-17-2026 13:57
 project: Logos ChM
 project_key: NOKEY
 tracking_system: file-system
@@ -38,7 +38,7 @@ development_status:
   epic-1: in-progress
   1-1-greenfield-scaffold-with-design-tokens-and-architecture-boun: done
   1-2-staff-sign-in-with-email-and-password: done
-  1-3-zero-public-surface-global-guard-and-ci-crawl: backlog
+  1-3-zero-public-surface-global-guard-and-ci-crawl: in-progress
   1-4-admin-shell-top-nav-wordmark-search-pill-presence: backlog
   1-5-per-route-theming-dark-is-scoped-to-ops: backlog
   1-6-audited-assembly-scoped-write-path-mutate: backlog
