@@ -79,6 +79,11 @@ export const authConfig = {
 
 export const auth = betterAuth(authConfig)
 
-// The raw fetch handler — unused until Story 1.3 mounts it (global guard /
-// sign-out surface), exported now so 1.3 is a drop-in consumer.
+// The raw fetch handler — PERMANENTLY UNMOUNTED by design (AD-3): the only
+// HTTP surface in v1 is Story 9.3's `api/backup` route; there is no
+// `app/api/auth/**` route and none will be added (1.2's live-checklist step 6
+// — "re-run when 1.3 mounts the handler" — is permanently N/A). The global
+// guard validates sessions in-process via `auth.api.getSession`
+// (src/core/auth/guard.ts), and sign-out — when a story ships its surface —
+// arrives as a Server Action, never as a handler mount.
 export const handler = auth.handler

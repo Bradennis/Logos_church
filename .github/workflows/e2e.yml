@@ -1,0 +1,48 @@
+# Story 1.3 — the AD-10 auth crawl in CI (NFR-S1: "no unauthenticated
+# surface"). Runs the Playwright crawl on every push/PR to main. The crawl is
+# unauthenticated by design, so the env below is inline, dummy-but-schema-
+# valid — NO secrets. MONGODB_URI points at nothing (no Mongo service on the
+# runner): that is deliberate — it empirically pins the zero-DB anonymous
+# path every run. First live run: the first push to
+# github.com/Bradennis/Logos_church (remote confirmed 2026-12-17).
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  auth-crawl:
+    name: AD-10 zero-public-surface crawl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Corepack first: the repo pins pnpm via packageManager (12.25.1).
+      - name: Enable corepack
+        run: corepack enable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Browsers via the explicit install: pnpm's onlyBuiltDependencies
+      # (pnpm-workspace.yaml) blocks unlisted postinstall downloads.
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Auth crawl
+        run: pnpm test:e2e
+        env:
+          # Dummy-but-schema-valid (src/core/env.ts parses these at boot):
+          # present, unreachable values are fine — the crawl never authenticates.
+          ASSEMBLY_ID: assembly-ci
+          MONGODB_URI: mongodb://127.0.0.1:27017/logos-chm
+          BETTER_AUTH_SECRET: ci-inline-dummy-better-auth-secret-0123456789abcdef
+          AUTH_URL: http://localhost:3000
