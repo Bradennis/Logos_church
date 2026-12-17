@@ -109,7 +109,10 @@ let sessionValidationLogged = false
 export async function requireSession(request: Request): Promise<boolean> {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
-    return session !== null
+    // Deliberately loose inequality: fail closed on BOTH null and undefined —
+    // a getSession resolving undefined (dependency contract drift) must never
+    // pass the guard (frozen fail-closed rule).
+    return session != null
   } catch (error) {
     if (!sessionValidationLogged) {
       sessionValidationLogged = true

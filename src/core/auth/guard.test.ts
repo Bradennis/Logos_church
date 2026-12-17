@@ -115,6 +115,13 @@ describe('requireSession — better-auth in-process validation (auth module mock
     await expect(requireSession(new Request('http://localhost:3000/'))).resolves.toBe(false)
   })
 
+  it('a getSession resolving undefined (dependency contract drift) also fails closed', async () => {
+    mocks.getSession.mockResolvedValue(undefined)
+    await expect(requireSession(new Request('http://localhost:3000/dashboard'))).resolves.toBe(
+      false,
+    )
+  })
+
   it('validation throw → false (fail-closed, never a 500) + exactly ONE operator-safe log per process', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.getSession.mockRejectedValue(new Error('MongoServerSelectionError: db unreachable'))

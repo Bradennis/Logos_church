@@ -15,6 +15,7 @@ import { dirname, join, relative } from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const BASE = 'http://localhost:3000'
+const BASE_ORIGIN = new URL(BASE).origin
 
 // Mirror of src/core/auth/guard.ts PUBLIC_PATHS — deliberate duplication: if
 // the policy allowlist grows, this crawl fails until the addition is
@@ -89,10 +90,12 @@ test.describe('AD-10 zero-public-surface crawl', () => {
       expect(response.status()).toBeLessThan(400)
       const location = response.headers()['location']
       expect(location, `${route} must carry a Location`).toBeTruthy()
-      expect(
-        new URL(location as string, BASE).pathname,
-        `${route} must redirect to /login`,
-      ).toBe('/login')
+      const resolved = new URL(location as string, BASE)
+      expect(resolved.pathname, `${route} must redirect to /login`).toBe('/login')
+      // `//evil.example/login` parses to pathname /login too, and so does an
+      // absolute off-origin URL — the origin check kills the open-redirect
+      // shape (review finding).
+      expect(resolved.origin, `${route} must not redirect off-origin`).toBe(BASE_ORIGIN)
     }
   })
 
@@ -129,9 +132,35 @@ test.describe('AD-10 zero-public-surface crawl', () => {
       expect(response.status()).toBeLessThan(400)
       const location = response.headers()['location']
       expect(location, `${probe} must carry a Location`).toBeTruthy()
-      expect(new URL(location as string, BASE).pathname, `${probe} must redirect to /login`).toBe(
-        '/login',
-      )
+      const resolved = new URL(location as string, BASE)
+      expect(resolved.pathname, `${probe} must redirect to /login`).toBe('/login')
+      expect(resolved.origin, `${probe} must not redirect off-origin`).toBe(BASE_ORIGIN)
+    }
+  })
+
+  test('matcher prefix exclusions are anchored — lookalike shapes stay guarded', async ({
+    request,
+  }) => {
+    // The inline matcher must exclude EXACTLY guard.ts's static-asset
+    // semantics: the `_next/static/` and `_next/image/` '/'-terminated
+    // prefixes and the exact `/favicon.ico`. Bare-prefix exclusions would
+    // skip the proxy for `/favicon.ico/x` and `/_next/staticXYZ`, which the
+    // guard classifies as protected — a false-confidence seam at the HTTP
+    // layer (review finding). These probes are the proof that the anchored
+    // matcher literal compiles in the built matcher and behaves as pinned;
+    // the real-asset and /login probes above pin the other direction.
+    for (const probe of ['/favicon.ico/x', '/_next/staticXYZ']) {
+      const response = await request.get(`${BASE}${probe}`, { maxRedirects: 0 })
+      expect(
+        response.status(),
+        `${probe} must not bypass the guard`,
+      ).toBeGreaterThanOrEqual(300)
+      expect(response.status()).toBeLessThan(400)
+      const location = response.headers()['location']
+      expect(location, `${probe} must carry a Location`).toBeTruthy()
+      const resolved = new URL(location as string, BASE)
+      expect(resolved.pathname, `${probe} must redirect to /login`).toBe('/login')
+      expect(resolved.origin, `${probe} must not redirect off-origin`).toBe(BASE_ORIGIN)
     }
   })
 })
