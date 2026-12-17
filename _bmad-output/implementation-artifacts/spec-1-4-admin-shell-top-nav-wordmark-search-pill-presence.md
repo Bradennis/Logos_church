@@ -2,7 +2,7 @@
 title: '1.4 Admin shell — top nav, wordmark, search pill presence'
 type: 'feature'
 created: '2026-12-17'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '39ab58cc5a4f0a27972901321cf9264cec9041ce'
@@ -197,6 +197,8 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-dashboard.p
   test:e2e 0 (6/6; `/ui` auto-derived into the anonymous crawl).
 
 ## Spec Change Log
+
+- 2026-12-17: Review round 1 applied (21 findings: 4 patch groups, 1 defer group, 7 rejected, 3 disproved, 1 orchestrator sync): built-CSS token↔utility probe (`e2e/search-pill-css.spec.ts`), kpi-card render pin, bar-chrome pin, code-point-safe initials extraction, comment-space fix; Code Map money-accent erratum (the PNG's KPI accent is indigo, not gold — the implementation was correct); tracking synced to review. No frozen-section changes. No `intent_gap`/`bad_spec` — no loopback; `review_loop_iteration` stays 0.
 
 ## Review Triage Log
 
