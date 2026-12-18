@@ -6,7 +6,7 @@
 // welfare ledger / heatmap / prayer wall seen in
 // design-handoff/screens/screen-ops-center-remix.png.
 // The accent chips reference the dark-only tokens through var(): they have
-// no @theme key (they exist only in the dark block), so no plain utility is
+// no @theme key (they exist only in the dark block), so no named utility is
 // generated — an arbitrary-value var() reference keeps the hex ban intact
 // (AD-12) and flips with the theme for free.
 export default function OpsPage() {

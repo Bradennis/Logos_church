@@ -2,7 +2,7 @@
 title: '1.5 Per-route theming — dark is scoped to /ops'
 type: 'feature'
 created: '2026-12-17'
-status: 'in-progress'
+status: 'in-review'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'c7f39ea1b993b7873a24ce472c3d6c7d615dcebd'
@@ -94,6 +94,34 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-ops-center-
 ## Spec Change Log
 
 ## Review Triage Log
+
+**Round 1 — post-implementation review (2026-12-17/18).** Three fresh-context layers over the staged diff (`c7f39ea..413222c`): BH = blind hunter (12 findings), EC = edge-case hunter (5), VG = verification-gap (2 filed + 3 "Other findings"). The first launch round of all three died on a provider gateway outage (ENOTFOUND/ECONNREFUSED, zero findings); retries completed every layer — outage treated as infra noise, not review signal. First pass on this spec — no prior rows, no `carried`. Verdicts rendered against committed code; EC5/BH6/BH7 settled by direct check (inherited-property semantics, CI workflow contents, tokens.css anchor availability).
+
+| # | Finding (layer) | Verdict | Evidence & route |
+|---|-----------------|---------|------------------|
+| EC1 | Accent chips' `var()` has no fallback; chips transparent if /ops ever renders outside the dark wrapper | false | The (ops) layout is the only ancestor of every /ops route (route-group structure) — no code path renders the probe outside the wrapper; the proposed fallback (`var(--color-jade)`) is a color the frozen handoff does not assign here (re-derivation, AD-12). |
+| EC2 | `data-theme` arriving via spread or from outside `app/**` evades lint and scan | true, medium | Same root as BH1/VG2 → Group SCOPE. |
+| EC3 | Pin (c) uppercases the computed side only; a lowercase reformat of the frozen file would false-red | true, low | → Group PINC. |
+| EC4 | Pin (b) asserts ruleId without severity on the shell probes; a warn-level ban passes vacuously | true, low | → Group PINB. |
+| EC5 | Wrapper omits `antialiased` (and `min-h-screen` is not a body class) → /ops loses smoothing | false | `-webkit-font-smoothing` is inherited: body's `antialiased` reaches the wrapper subtree, no loss. The min-h-screen wording nit is a spec edit (rejected per rule). |
+| BH1 | Enforcement scope (`app/**` only) is narrower than the stated boundary ("exactly one file") | true, medium | → Group SCOPE. |
+| BH2 | Scan regexes match comments; a quoted prose mention in a layout would false-fail pin (a) | true, low | → Group SCOPE (comment-stripping half). |
+| BH3 | Nothing pins that the wrapper carries the surface classes; dropping one ships light /ops green | true, medium | → Group COMPOSE (source-class pin slice); rendered-DOM observation stays deferred per the existing 1.5 deferred-work entry (owner test-infra decision). |
+| BH4 | Pin (b) has no positive control on the (ops) side — an over-broad override passes vacuously | true, low | → Group PINB. |
+| BH5 | Blanket catch-and-retry masks the genuine first failure | true, low | **Patch** (single): capture the first error and rethrow with it as cause; scope the retry to EPERM/EBUSY. |
+| BH6 | Lint probe belongs in the vitest suite (faster, no subprocess workaround) | false | CI runs only `pnpm test:e2e` (`.github/workflows/e2e.yml` L41) — a vitest-resident probe would never gate CI; the e2e placement is deliberate and the subprocess cost is accepted. |
+| BH7 | Pin (c) sets the attribute on `documentElement`; production sets it on a div under body | false | The `[data-theme="dark"]` attribute selector is position-independent and custom-property resolution on the element itself is identical for both shapes; the frozen block cannot change shape (read-only). |
+| BH8 | Status drift: frontmatter/sprint still `in-progress` during review; logs empty | partly true, low | The `in-review` flip is uncommitted by design (step-04 no-`git add`); logs fill from this step. Real part: `sprint-status.yaml` not synced to `review` before review ran (yaml header: Dev moves first) → orchestrator syncs now (rides the round commit). |
+| BH9 | Page comment's "no plain utility" is imprecise — arbitrary-value utilities do exist | true, low | **Patch** (single): reword to "no named utility". |
+| BH10 | `%TEMP%` screenshot + uncommitted driver leave ephemeral evidence | true, low → rejected | The committed prose values in Implementation Notes are the durable record (1.4 live-force precedent); committing the throwaway driver adds a non-gated artifact; moving the screenshot into the repo adds a binary no story owns. |
+| BH11 | Module-level throw on a broken globals.css anchor fails the whole spec file unattributed | true, low | → Group PINC. |
+| VG1 | (ops) wrapper composition unobserved — drop-a-class / miswire / try-catch demos ship with gates green (filed pre-verified, defer disposition) | true, medium | → Group COMPOSE: the reachable source-class pin routes patch; the rendered-DOM half stays deferred under the existing 1.5 entry (owner decision). The filed defer disposition is weighed for the rendered half only. |
+| VG2 | The data-theme ban does not cover `src/**`, where every UI component lives; no src probe (filed pre-verified) | true, medium | → Group SCOPE. |
+| VG-O1 | Pin (c) parses expected values from the same globals.css it verifies — tautological; no machine anchor for the frozen literals | true, medium | **Patch** (single): re-anchor expected light/dark values to `design-handoff/tokens.css` (`:root` + `[data-theme="dark"]`, verified present in uppercase) so served CSS must equal the handoff tokens. |
+| VG-O2 | The `app/**` block and the (ops) override omit the `*.test.*` ignores the generic block carries | true, low | **Patch** (single): add the ignores to both blocks. |
+| VG-O3 | Comment "the hex ban does not apply outside app/**" is wrong — the hex ban is repo-wide | true, low | **Patch** (single): reword. |
+
+**Groups & routes:** SCOPE = EC2+BH1+BH2+VG2 (invariant enforcement narrower than the stated boundary; CI hole for app non-layout files and all of `src/**`) → patch, medium. PINB = EC4+BH4 (under-asserted lint probe) → patch, low. PINC = EC3+BH11 (brittle frozen-value parse in pin (c)) → patch, low. COMPOSE = BH3+VG1 (wrapper composition unobserved) → patch for the source-class pin, medium; rendered half deferred (existing entry). FROZENANCHOR = VG-O1 → patch, medium. Singles: BH5, BH9, VG-O2, VG-O3 → patch, low. Rejected: BH10. False: EC1, EC5, BH6, BH7. BH8 → orchestrator tracking sync (no code). No `intent_gap`/`bad_spec` → no loopback; `review_loop_iteration` stays 0.
 
 ## Design Notes
 

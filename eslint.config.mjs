@@ -32,10 +32,11 @@ const HEX_BAN = [
 
 // Story 1.5 — FR-3 scope invariant: dark "Electric Ink" is /ops-only, so
 // data-theme may appear in exactly one file: app/(ops)/layout.tsx. Same
-// mechanism as the hex ban (no-restricted-syntax), scoped to app/**: a JSX
-// attribute or a string literal carrying the attribute anywhere else under
-// app/ is an error. The (ops)-layout override below re-declares only the hex
-// selectors, so the hex ban survives there while the scope ban steps aside.
+// mechanism as the hex ban (no-restricted-syntax), scoped to app/** and
+// src/**: a JSX attribute or a string literal carrying the attribute anywhere
+// else under app/ or src/ is an error. The (ops)-layout override below
+// re-declares only the hex selectors, so the hex ban survives there while the
+// scope ban steps aside.
 const DATA_THEME_MESSAGE =
   'data-theme is scoped to /ops — it belongs in app/(ops)/layout.tsx only (spec 1.5 FR-3).'
 const DATA_THEME_BAN = [
@@ -94,8 +95,11 @@ const config = [
   },
   {
     // Story 1.5 — data-theme scope ban (FR-3), hex ban carried along so a
-    // single rule entry covers both invariants under app/.
-    files: ['app/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    // single rule entry covers both invariants under app/ and src/. Test
+    // files carry deliberate violations as lint-probe fixtures, so the
+    // generic block's exemption applies here too.
+    files: ['app/**/*.{ts,tsx,js,jsx,mjs,cjs}', 'src/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error', ...HEX_BAN, ...DATA_THEME_BAN],
     },
@@ -104,6 +108,7 @@ const config = [
     // The single sanctioned home of data-theme (spec 1.5 Boundaries): the
     // scope ban steps aside for this one file; the hex ban survives.
     files: ['app/(ops)/layout.tsx'],
+    ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error', ...HEX_BAN],
     },
