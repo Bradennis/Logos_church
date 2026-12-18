@@ -102,6 +102,7 @@ Appended by the implementer (subagent run), pre-review-handoff.
 - A shell-quoting mishap briefly replaced the trend constant's U+2009 with U+0020 in page.tsx; it was restored byte-exactly and re-verified (codepoint `2009`). The giving constant is gone (replaced by the renderer), so only the trend constant carries a literal thin space.
 - The transition-table pair set is this module's declaration — the spec names the four columns and guard-exactness, not the pairs; the chosen set (forward / direct-close / un-assign / resume / reopen) is documented in the module comment.
 - Not committed — the tree is left dirty for the review round.
+- 2026-12-18 (step-03 verification, orchestrator): trailing LF restored on the six new kernel files (write-tool stripping habit; 1.3-1.5 precedent). All five gates re-run green on the final tree: lint 0, typecheck 0, unit 158/158 (16 files), build 0 with dead-URI posture (/ui + Proxy intact), e2e 10/10 anonymous. I/O matrix rows 1-7 each map to a committed covering test that ran and passed in that suite.
 
 ## Spec Change Log
 
