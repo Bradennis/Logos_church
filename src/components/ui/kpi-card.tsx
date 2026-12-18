@@ -1,8 +1,8 @@
 // Story 1.4 — the UX-DR4 KPI card pattern (handoff "Global shell": 12px/600
 // uppercase letterspaced label → 28px/700 tabular number, accent for money →
 // 13px delta line in success/warning/danger). Presentation only: real KPI
-// data lands with Epic 2's dashboard story, and money strings stay static
-// until core/money.formatCedis arrives in 1.7.
+// data lands with Epic 2's dashboard story; money strings render through
+// core/money.formatCedis — the app's sole money renderer (landed in 1.7).
 export type KpiDeltaTone = 'success' | 'warning' | 'danger'
 
 const DELTA_CLASS: Record<KpiDeltaTone, string> = {

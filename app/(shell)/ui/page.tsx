@@ -1,16 +1,21 @@
 import { Button } from '@/components/ui/button'
 import { KpiCard } from '@/components/ui/kpi-card'
+import { formatCedis, pesewas } from '@/core/money.ts'
 
 // Story 1.4 — dev-facing visual test page for the UX-DR3/DR4 primitives. It
 // lives under (shell): authenticated-only (the 1.3 crawl auto-derives it, so
 // anonymous GETs 3xx to /login), not in the nav, and never a product surface.
-// The money strings are static text — core/money.formatCedis arrives in 1.7,
-// so no money-render logic exists here (spec 1.4 Always rule). The prefix is
-// the root-mandated GH₵ symbol + U+2009 thin space + figure (codepoint-
-// verified in the constants below); this comment deliberately never quotes
-// that space, so copying prose cannot reintroduce a regular U+0020 space.
-const MONEY_GIVING = 'GH₵ 128,540'
-const MONEY_TREND = 'GH₵ 1.24M'
+// Story 1.7 — the giving KPI is formatCedis's first live consumer: the value
+// is rendered by the kernel renderer, never hand-typed (spec 1.7 Acceptance).
+// The trend KPI keeps its compact static string on purpose: compact notation
+// (1.24M) is an Epic 6/8 display concern the kernel renderer deliberately
+// does not own (spec 1.7 Never rule) — do not "fix" it by adding a formatter
+// here. The prefix is the root-mandated GH₵ symbol + U+2009 thin space +
+// figure (codepoint-verified in the constant below); this comment
+// deliberately never quotes that space, so copying prose cannot reintroduce
+// a regular U+0020 space.
+const GIVING_NOVEMBER = pesewas(12_854_000)
+const MONEY_TREND = 'GH₵ 1.24M' // static demo figure — compact notation lands with Epic 6/8
 
 export default function UiPage() {
   return (
@@ -34,7 +39,7 @@ export default function UiPage() {
         <div className="mt-4 grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             label="Giving — November"
-            value={MONEY_GIVING}
+            value={formatCedis(GIVING_NOVEMBER)}
             money
             delta={{ tone: 'success', text: '▲ 8.2% vs Oct' }}
           />

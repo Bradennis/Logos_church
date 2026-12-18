@@ -7,5 +7,8 @@ auth, export. **core never imports `src/features/**`** — ESLint enforces it.
 | File | Purpose |
 | --- | --- |
 | `env.ts` | Zod-parsed boot environment (`ASSEMBLY_ID`, `MONGODB_URI`, `BETTER_AUTH_SECRET`, `AUTH_URL`), fail-fast with named keys. |
+| `money.ts` | Branded integer-pesewas type (`Pesewas`) + `formatCedis` — the app's only money renderer (GH₵ + U+2009 thin space + comma-grouped cedis; integer math only, no floats). |
+| `time.ts` | Africa/Accra calendar math over UTC-persisted instants — the only source of "today"/"this week" (`todayAccra`, `startOfWeekAccra` Monday-start, `utcIso`); UTC accessors only (Accra is fixed UTC+0, no tz database). |
+| `domain.ts` | Deferred-capture enums (`CaptureSource` + total `sourceLabel` map), the follow-up kanban transition table + guard, and the cross-app `ErrorCode` enum. |
 
-Everything else (db, audit, money, time, domain…) arrives in Stories 1.6–1.8 and later epics.
+Repositories, audit/`mutate()`, assembly scope, ports, messaging rail interface and export arrive in Stories 1.6/1.8 and later epics.
