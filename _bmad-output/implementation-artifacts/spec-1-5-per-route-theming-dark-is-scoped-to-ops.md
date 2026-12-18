@@ -2,7 +2,7 @@
 title: '1.5 Per-route theming — dark is scoped to /ops'
 type: 'feature'
 created: '2026-12-17'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'c7f39ea1b993b7873a24ce472c3d6c7d615dcebd'
@@ -92,6 +92,8 @@ context: ['design-handoff/AGENTS.md', 'design-handoff/screens/screen-ops-center-
 - 2026-12-17 (step-03 verification): trailing LF restored on `app/(ops)/layout.tsx`, `app/(ops)/ops/page.tsx`, `e2e/theming.spec.ts` (write-tool stripping habit; the 1.3/1.4 review precedent). All five gates re-run green on the final tree: lint 0, typecheck 0, unit 122/122, build 0 with dead-URI posture (/ops + Proxy intact), e2e 10/10 anonymous.
 
 ## Spec Change Log
+
+- 2026-12-18: Review round 1 applied (22 findings → 9 patch bullets in 5 groups, 4 false, 1 rejected, 1 orchestrator tracking sync): scope ban extended to `src/**` with an app-wide + src-wide comment-aware source scan, severity-pinned lint probes with a hex positive control on the (ops) path, retry scoped to EPERM/EBUSY with the first error as cause, the token flip re-anchored to `design-handoff/tokens.css` and parsed in `beforeAll`, wrapper surface-class pin, comment-accuracy fixes. No frozen-section changes. No `intent_gap`/`bad_spec` — no loopback; `review_loop_iteration` stays 0.
 
 ## Review Triage Log
 
