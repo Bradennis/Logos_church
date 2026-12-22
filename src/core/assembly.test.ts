@@ -16,6 +16,7 @@ import {
   AssemblyError,
   assemblyDocumentSchema,
   buildAssemblyChain,
+  ensureAssemblyIndexes,
   insertAssembly,
   resolveAssemblyContext,
   toAssemblyContext,
@@ -351,8 +352,14 @@ describe('resolver — matrix row "Resolve context" (DB-free, injectable client/
     await expect(
       resolveAssemblyContext({ assemblyId: 'NOPE-404', client }),
     ).rejects.toThrowError(/ASSEMBLY_ID "NOPE-404" does not match any assembly/)
-    // Failures are never cached — the second call queries again.
-    expect(findOneCodes).toEqual(['NOPE-404', 'NOPE-404'])
+    // The suggested seed command stays executable for a MALFORMED id too: a
+    // <CODE> placeholder plus the format mention, never the raw id (the CLI's
+    // own arg gate would refuse the raw malformed id).
+    await expect(
+      resolveAssemblyContext({ assemblyId: 'nope-404', client }),
+    ).rejects.toThrowError(/--code <CODE>/)
+    // Failures are never cached — every call queries again.
+    expect(findOneCodes).toEqual(['NOPE-404', 'NOPE-404', 'nope-404'])
   })
 
   it('caches after the first resolve — the second call queries nothing', async () => {
@@ -367,6 +374,10 @@ describe('resolver — matrix row "Resolve context" (DB-free, injectable client/
     const first = await resolveAssemblyContext({ assemblyId: 'CACHE-001', client })
     const second = await resolveAssemblyContext({ assemblyId: 'CACHE-001', client })
     expect(first).toEqual(second)
+    // The cached context is served by reference — and frozen, so one consumer
+    // writing name/level can never poison a later resolve.
+    expect(second).toBe(first)
+    expect(Object.isFrozen(first)).toBe(true)
     expect(findOneCodes).toEqual(['CACHE-001'])
   })
 
@@ -382,17 +393,39 @@ describe('resolver — matrix row "Resolve context" (DB-free, injectable client/
   })
 
   it('defaults to env.ASSEMBLY_ID when no id is injected', async () => {
-    // vitest.setup.ts pins ASSEMBLY_ID='assembly-test' for the process env.
+    // vitest.setup.ts pins ASSEMBLY_ID='ASSEMBLY-TEST' (a valid code slug)
+    // for the process env.
     const document: AssemblyDocument = {
       _id: oid(5),
-      code: 'assembly-test',
+      code: 'ASSEMBLY-TEST',
       name: 'Env Assembly',
       level: 'assembly',
       parentId: null,
     }
     const { client } = fakeClient([document])
     const context = await resolveAssemblyContext({ client })
-    expect(context.code).toBe('assembly-test')
+    expect(context.code).toBe('ASSEMBLY-TEST')
+  })
+
+  it('an out-of-band malformed document fails with a named AssemblyError, never cached', async () => {
+    // Hand-edited / out-of-band doc (string _id, bad level): the schema
+    // failure must surface as the module's named AssemblyError — not a raw
+    // ZodError/TypeError — and must never be cached process-wide.
+    const malformed = {
+      _id: 'not-an-object-id',
+      code: 'MALFORMED-01',
+      name: 'Malformed',
+      level: 'diocese',
+      parentId: null,
+    } as unknown as AssemblyDocument
+    const { client, findOneCodes } = fakeClient([malformed])
+    await expect(
+      resolveAssemblyContext({ assemblyId: 'MALFORMED-01', client }),
+    ).rejects.toThrowError(AssemblyError)
+    await expect(
+      resolveAssemblyContext({ assemblyId: 'MALFORMED-01', client }),
+    ).rejects.toThrowError(/failed schema validation/)
+    expect(findOneCodes).toEqual(['MALFORMED-01', 'MALFORMED-01'])
   })
 })
 
@@ -486,6 +519,35 @@ describe('insertAssembly — the seed write surface (DB-free, fake collection)',
       insertAssembly(collection, { code: 'accra', name: 'Osu', level: 'assembly' }),
     ).rejects.toThrowError(/assembly code "accra" does not match/)
     expect(findOneCodes).toHaveLength(0)
+  })
+
+  it('ensureAssemblyIndexes issues createIndexes with exactly ASSEMBLY_INDEXES and awaits it', async () => {
+    // Deferred-promise seam: the helper must resolve only AFTER the driver's
+    // createIndexes settles — dropping the await (fire-and-forget) would race
+    // the seed CLI's client.close(true) and could ship a fresh DB without the
+    // code_unique anchor the already-seeded contract rests on.
+    let resolveCreate: (() => void) | undefined
+    const pending = new Promise<void>((resolve) => {
+      resolveCreate = resolve
+    })
+    const issued: unknown[] = []
+    const collection = {
+      createIndexes: (specs: unknown) => {
+        issued.push(specs)
+        return pending
+      },
+    } as unknown as Collection<AssemblyDocument>
+
+    let settled = false
+    const running = ensureAssemblyIndexes(collection).then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled, 'resolved before createIndexes settled').toBe(false)
+    resolveCreate!()
+    await running
+    expect(settled).toBe(true)
+    expect(issued).toEqual([ASSEMBLY_INDEXES])
   })
 })
 

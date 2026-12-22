@@ -12,4 +12,4 @@ auth, export. **core never imports `src/features/**`** — ESLint enforces it.
 | `domain.ts` | Deferred-capture enums (`CaptureSource` + total `sourceLabel` map), the follow-up kanban transition table + guard, and the cross-app `ErrorCode` enum. |
 | `assembly.ts` | The `assemblies` document model (five-level `national→region→district→zone→assembly` chain: `level` enum + nullable `parentId`, unique `code` `^[A-Z0-9-]{3,20}$`), the pure chain builder, the collection accessor + unique-index anchor (AD-7 idempotency), and the lazy cached resolver turning env `ASSEMBLY_ID` (a code slug) into the stringified `AssemblyContext` (AD-13 boundary; import never connects). |
 
-Repositories, audit/`mutate()`, assembly scope, ports, messaging rail interface and export arrive in Stories 1.6/1.8 and later epics.
+Repositories, audit/`mutate()`, ports, messaging rail interface and export arrive in Story 1.6 and later epics.

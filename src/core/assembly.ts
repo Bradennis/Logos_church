@@ -94,14 +94,17 @@ export interface AssemblyContext {
 }
 
 /** Stringifies a stored document into the boundary shape — the only way an
- * Assembly leaves this module. */
+ * Assembly leaves this module. The context is frozen at construction: the
+ * resolver caches and re-serves the same reference, so one consumer writing
+ * `name`/`level` can never poison a later resolve (flat shape — a shallow
+ * freeze suffices). */
 export function toAssemblyContext(document: AssemblyDocument): AssemblyContext {
-  return {
+  return Object.freeze({
     assemblyId: document._id.toHexString(),
     code: document.code,
     name: document.name,
     level: document.level,
-  }
+  })
 }
 
 // ── Chain builder ──────────────────────────────────────────────────────────
@@ -332,10 +335,25 @@ export async function resolveAssemblyContext(
   if (cached !== undefined) return cached
 
   const collection = assemblyCollection(options.client)
-  const document = await collection.findOne({ code })
-  if (document === null) {
+  const raw = await collection.findOne({ code })
+  if (raw === null) {
+    // The suggested seed command uses a <CODE> placeholder plus the format
+    // mention — never the raw id: a malformed ASSEMBLY_ID is exactly the case
+    // that triggers this error, and the CLI's arg gate would refuse it.
     throw new AssemblyError(
-      `ASSEMBLY_ID "${code}" does not match any assembly in the "${ASSEMBLIES_COLLECTION}" collection — seed it with \`pnpm seed:assembly --name <name> --code ${code}\`, or fix ASSEMBLY_ID in .env.local.`,
+      `ASSEMBLY_ID "${code}" does not match any assembly in the "${ASSEMBLIES_COLLECTION}" collection — seed one with \`pnpm seed:assembly --name <name> --code <CODE>\` (the code must match ${ASSEMBLY_CODE_PATTERN.source}), or fix ASSEMBLY_ID in .env.local.`,
+    )
+  }
+  // Validate before caching: an out-of-band or hand-edited document must
+  // never be served or cached process-wide, and the module doctrine holds —
+  // every throw is a named AssemblyError, never a raw ZodError/TypeError.
+  let document: AssemblyDocument
+  try {
+    document = assemblyDocumentSchema.parse(raw)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new AssemblyError(
+      `the assembly document with code "${code}" in the "${ASSEMBLIES_COLLECTION}" collection failed schema validation — refusing to cache or serve it. ${reason}`,
     )
   }
   const context = toAssemblyContext(document)

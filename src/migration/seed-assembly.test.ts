@@ -39,12 +39,15 @@ function cliEnv(overrides: Partial<Record<(typeof APP_ENV_KEYS)[number], string>
 }
 
 function runCli(argv: string[], env: NodeJS.ProcessEnv) {
-  // Node 22 needs the flag for TS type-stripping; Node 23+ enables it by
-  // default but still accepts it. Same script entry as `pnpm seed:assembly`.
+  // Mirrors the production `seed:assembly` runner flags exactly (package.json
+  // has no "type" field, so the MODULE_TYPELESS_PACKAGE_JSON warning lands in
+  // the child's stderr without the suppression). Node 22 needs the
+  // type-stripping flag; Node 23+ enables it by default but still accepts it.
   const nodeMajor = Number(process.versions.node.split('.')[0])
   const result = spawnSync(
     process.execPath,
     [
+      '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
       '--env-file-if-exists=.env.local',
       ...(nodeMajor < 23 ? ['--experimental-strip-types'] : []),
       'src/migration/seed-assembly.ts',
@@ -179,6 +182,10 @@ describe('seed:assembly wiring and parseSeedAssemblyArgs unit', () => {
     ) as { scripts?: Record<string, string> }
     expect(pkg.scripts?.['seed:assembly']).toBeDefined()
     expect(pkg.scripts?.['seed:assembly']).toContain('src/migration/seed-assembly.ts')
+    // The runner flags are part of the contract: type-stripping (the entry is
+    // a .ts file) and the .env.local loader.
+    expect(pkg.scripts?.['seed:assembly']).toContain('--experimental-strip-types')
+    expect(pkg.scripts?.['seed:assembly']).toContain('--env-file-if-exists=.env.local')
   })
 
   it('parses --flag=value pairs, camel-casing --parent-code', () => {
@@ -227,5 +234,19 @@ describe('seed:assembly wiring and parseSeedAssemblyArgs unit', () => {
     const parsed = parseSeedAssemblyArgs(['--name', 'Osu', '--code', 'accra'])
     expect(parsed.ok).toBe(false)
     if (!parsed.ok) expect(parsed.errors.join(' ')).toContain('--code')
+  })
+
+  it('rejects a 2-char --code at the gate, naming --code (lower-bound pin)', () => {
+    // Pins the CODE_PATTERN lower bound at the gate: a {2,20} drift fails here.
+    const parsed = parseSeedAssemblyArgs(['--name', 'Osu', '--code', 'AB'])
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok) expect(parsed.errors.join(' ')).toContain('--code')
+  })
+
+  it('accepts a 20-char --code (upper-bound pin)', () => {
+    // Pins the CODE_PATTERN upper bound at the gate: a {3,19} drift fails here.
+    const parsed = parseSeedAssemblyArgs(['--name', 'Osu', '--code', 'A'.repeat(20)])
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) expect(parsed.data.code).toBe('A'.repeat(20))
   })
 })
