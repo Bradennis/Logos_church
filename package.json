@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "seed:staff": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --experimental-strip-types src/migration/seed-staff.ts"
+    "seed:staff": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --experimental-strip-types src/migration/seed-staff.ts",
+    "seed:assembly": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --experimental-strip-types src/migration/seed-assembly.ts"
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "1.7.29",

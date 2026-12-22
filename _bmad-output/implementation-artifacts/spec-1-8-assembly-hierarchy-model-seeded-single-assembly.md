@@ -62,11 +62,11 @@ context: ['_bmad-output/implementation-artifacts/epic-1-context.md', 'design-han
 
 **Execution:**
 
-- [ ] `src/core/assembly.ts` + `assembly.test.ts` -- document schema/types (level enum, nullable parentId, unique code), pure chain builder, collection accessor, index definition, lazy cached resolver producing `AssemblyContext` (stringified ids); DB-free tests covering the matrix rows with injectable client/id.
-- [ ] `src/migration/seed-assembly.ts` + `seed-assembly.test.ts` -- CLI mirroring seed-staff (`--name --code [--parent-code]`), E11000 idempotency, origin note; parse/builder tests DB-free.
-- [ ] `package.json` -- `seed:assembly` script with the seed:staff runner flags.
-- [ ] `src/core/README.md` + `.env.example` -- assembly row; env comment to present tense.
-- [ ] Implementation Notes -- verification notes before review handoff.
+- [x] `src/core/assembly.ts` + `assembly.test.ts` -- document schema/types (level enum, nullable parentId, unique code), pure chain builder, collection accessor, index definition, lazy cached resolver producing `AssemblyContext` (stringified ids); DB-free tests covering the matrix rows with injectable client/id.
+- [x] `src/migration/seed-assembly.ts` + `seed-assembly.test.ts` -- CLI mirroring seed-staff (`--name --code [--parent-code]`), E11000 idempotency, origin note; parse/builder tests DB-free.
+- [x] `package.json` -- `seed:assembly` script with the seed:staff runner flags.
+- [x] `src/core/README.md` + `.env.example` -- assembly row; env comment to present tense.
+- [x] Implementation Notes -- verification notes before review handoff.
 
 **Acceptance Criteria:**
 
@@ -76,6 +76,21 @@ context: ['_bmad-output/implementation-artifacts/epic-1-context.md', 'design-han
 - Given the repo tree, when app/** is scanned, then no Assembly import, picker, or settings surface exists (lint + typecheck clean).
 
 ## Implementation Notes
+
+- 2026-12-22 — implementation pass (spec is sole source of truth; tree left uncommitted for the review round):
+  - **`src/core/assembly.ts`** (new): `ASSEMBLY_LEVELS` enum (canonical `national→region→district→zone→assembly`; array order IS chain order); `ASSEMBLY_CODE_PATTERN` `^[A-Z0-9-]{3,20}$`; `AssemblyDocument` + `assemblyDocumentSchema` (Zod; `level` enum, nullable `parentId`, code regex — the model-level pin); `AssemblyContext` + `toAssemblyContext` (AD-13 stringification boundary — the `_id` ObjectId never leaves the module); pure `buildAssemblyChain(entries, newId?)` (contiguous canonical ascent, unique valid codes, non-empty names, injectable id factory, every built document schema-validated); collection accessor `assemblyCollection(client?)` + `ASSEMBLY_INDEXES` (one unique index on `code`, `code_unique` — the AD-7 anchor and `CONFLICT_DUPLICATE` prerequisite) + idempotent `ensureAssemblyIndexes`; `insertAssembly` (parent resolved by code inside the module — missing parent → named `AssemblyError`, nothing created; E11000 → `already-seeded` reporting the existing document, never duplicated); lazy cached `resolveAssemblyContext({ assemblyId?, client? })` consuming `env.ASSEMBLY_ID` (owner decision: the code slug), successes cached per code, failures never cached, unknown id → named `AssemblyError` on first use. Import never connects — every DB touch lives in a function (1.1 dead-URI posture); explicit `.ts` specifiers for the seed CLI's type-stripping. Driver note: mongodb 7.9.1 exposes `IndexDescription`/`createIndexes` (no `CreateIndexModel`/`createMany`).
+  - **`src/core/assembly.test.ts`** (new, 35 tests, DB-free): model/schema pins; builder happy path + named-error rows; second-Assembly AC (two independent full chains validate through the same schema; parentId walk from the assembly reaches national); resolver via fake client (stringified context with exactly the four boundary keys, unknown-id named error + no negative caching, cache-after-first-resolve, distinct codes isolated, env default); insert via fake collection (root seed, parent link, missing parent, E11000 already-seeded, non-duplicate errors propagate, malformed code refused before any collection touch); child-process probe: importing `core/assembly` under a dead `MONGODB_URI` through plain Node type-stripping exits 0 with db.ts's client slot unset.
+  - **`src/migration/seed-assembly.ts`** (new): mirrors seed-staff exactly — Zod arg gate (`--name --code [--parent-code]`; code format checked at the gate) → env gate with per-key guidance → DB-ping guard (8s server selection) → import-safe module (dynamic core imports only after the gates, so env is never parsed before args are validated) → injectable `CliIo` → `isMainModule()` main guard. Writes only through the core accessor (`assemblyCollection` → `ensureAssemblyIndexes` → `insertAssembly`); the success path prints the `ASSEMBLY_ID=<code>` line to paste (owner decision: env carries the code slug) plus the origin line deferring audit stamping to 1.6; re-run → "already seeded", exit 0. The code pattern is duplicated at the gate (required for the gate-before-imports ordering) and pinned behaviorally by both suites; `insertAssembly` re-validates through the core schema before any write.
+  - **`src/migration/seed-assembly.test.ts`** (new, 16 tests): child-process CLI runs as the operator sees them — bad args name the offending flag (lowercase/oversized `--code`, malformed `--parent-code`, missing flags, valueless flag, unknown flag, duplicated flag), env guidance is key-specific (bad `AUTH_URL` prints no Mongo advice), unreachable DB fails before creating with nothing claimed — plus DB-free unit rows (package.json wiring; `parseSeedAssemblyArgs` incl. `--parent-code` camel-casing and `=`-pair parsing).
+  - **`package.json`**: `seed:assembly` script with the seed:staff runner flags. **`src/core/README.md`**: `assembly.ts` table row. **`.env.example`**: `ASSEMBLY_ID` comment to present tense (code slug; resolves lazily via `src/core/assembly.ts`).
+  - Boundaries held: no repositories/`mutate()`/audit rows (that is 1.6 — the seed writes only through the accessor), no UI surface anywhere (`app/**` scan: zero Assembly references; lint + typecheck clean), no boot-time DB resolution, no new dependencies, no `mongodb-memory-server`. The Receipt-uniqueness Design Note (Story 6.1, AD-8 as revised) was already recorded in this spec's Design Notes — untouched.
+- Verification (this tree, uncommitted; Windows, Node 22.22.2):
+  - `corepack pnpm lint` → exit 0, 0 errors.
+  - `corepack pnpm typecheck` → exit 0.
+  - `corepack pnpm test` → 19 files / 213 tests green (pre-story baseline: 17 files / 162; +51 = 35 `assembly.test.ts` + 16 `seed-assembly.test.ts`).
+  - `corepack pnpm build` with a dead `MONGODB_URI` exported over `.env.local` (`mongodb://127.0.0.1:1/…`) → exit 0; importing `core/assembly` never connects (pinned by the child-process probe test).
+  - `corepack pnpm test:e2e` → 10 passed (fresh `next build && next start` crawl; no e2e surface changes).
+- Manual checks (operator — not run in this pass; they write to the live Atlas DB): seed against Atlas (`corepack pnpm seed:assembly --name <n> --code <C>`), set `ASSEMBLY_ID` to the seeded code in `.env.local`, boot dev, and resolve the context; then the manual second-chain live-check: seed a throwaway chain (a second run with `--parent-code`, or direct documents), verify traversal, and clean it up.
 
 ## Spec Change Log
 
