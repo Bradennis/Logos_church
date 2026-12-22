@@ -8,13 +8,19 @@
 const MS_PER_DAY = 86_400_000
 
 /**
- * Today's Accra calendar date as an ISO date (`YYYY-MM-DD`). Accra == UTC,
- * so this is the UTC calendar day of the instant — read with UTC accessors
- * only, never local ones (the unit tests pin both sides of the UTC midnight
- * boundary).
+ * Today's Accra calendar date as a zero-padded ISO date (`YYYY-MM-DD`).
+ * Accra == UTC, so this is the UTC calendar day of the instant — read with
+ * UTC accessors only, never local ones (the unit tests pin both sides of the
+ * UTC midnight boundary). Throws RangeError on an invalid Date: this function
+ * mints a date key, and a garbage key that looks valid must never persist.
  */
 export function todayAccra(now: Date = new Date()): string {
-  const year = now.getUTCFullYear()
+  if (Number.isNaN(now.getTime())) {
+    throw new RangeError('todayAccra: invalid Date — refusing to mint a date key')
+  }
+  // Padded to four digits: an unpadded year would break YYYY-MM-DD
+  // lexicographic sort below 1000 AD.
+  const year = `${now.getUTCFullYear()}`.padStart(4, '0')
   const month = `${now.getUTCMonth() + 1}`.padStart(2, '0')
   const day = `${now.getUTCDate()}`.padStart(2, '0')
   return `${year}-${month}-${day}`
@@ -23,9 +29,13 @@ export function todayAccra(now: Date = new Date()): string {
 /**
  * The Monday of the Accra week containing `now`, as an ISO date. Weeks start
  * Monday (product rule); a Sunday instant belongs to the week that began the
- * previous Monday.
+ * previous Monday. Throws RangeError on an invalid Date (same reasoning as
+ * `todayAccra`).
  */
 export function startOfWeekAccra(now: Date = new Date()): string {
+  if (Number.isNaN(now.getTime())) {
+    throw new RangeError('startOfWeekAccra: invalid Date — refusing to mint a date key')
+  }
   // getUTCDay(): 0 = Sunday … 6 = Saturday. Monday-based day index:
   // Monday → 0 … Sunday → 6. Shifting whole days off the instant is exact
   // because Accra has no DST offsets to cross.

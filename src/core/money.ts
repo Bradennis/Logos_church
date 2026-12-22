@@ -59,10 +59,15 @@ function groupDigits(digits: string): string {
 }
 
 /**
- * The sole money renderer: `GH₵ ` + U+2009 + comma-grouped cedis, with two
- * decimals only when the amount is not a whole cedi (e.g. 12854000 →
- * `GH₵ 128,540`, 12854050 → `GH₵ 128,540.50`). The cedi/pesewas split runs
- * on BigInt, so no floating-point division touches money at any magnitude.
+ * The sole money renderer. Output shape: the GH₵ symbol (U+20B5) + U+2009
+ * THIN SPACE + comma-grouped cedis, with two decimals only when the amount
+ * is not a whole cedi — 12854000 pesewas renders the figure 128,540 with no
+ * decimals; 12854050 renders the same figure with a `.50` tail. The figure
+ * examples are deliberately quoted WITHOUT the prefix, and this doc never
+ * quotes the prefix itself: copying prose can never smuggle a U+0020 in
+ * where the real thin space belongs (the same discipline as the MONEY_PREFIX
+ * escape above). The cedi/pesewas split runs on BigInt, so no
+ * floating-point division touches money at any magnitude.
  */
 export function formatCedis(amount: Pesewas): string {
   const total = BigInt(amount)

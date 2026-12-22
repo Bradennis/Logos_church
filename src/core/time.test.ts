@@ -21,6 +21,22 @@ describe('todayAccra — row 4: the Accra/UTC midnight boundary', () => {
     expect(todayAccra(new Date('2026-01-05T12:00:00.000Z'))).toBe('2026-01-05')
     expect(todayAccra(new Date('2026-09-09T00:00:00.000Z'))).toBe('2026-09-09')
   })
+
+  it('zero-pads years below 1000, keeping YYYY-MM-DD lexicographic order', () => {
+    expect(todayAccra(new Date(Date.UTC(999, 0, 1)))).toBe('0999-01-01')
+  })
+})
+
+describe('invalid Date — fail loudly, never mint a garbage key', () => {
+  const invalid = new Date(NaN)
+
+  it('todayAccra throws RangeError', () => {
+    expect(() => todayAccra(invalid)).toThrow(RangeError)
+  })
+
+  it('startOfWeekAccra throws RangeError', () => {
+    expect(() => startOfWeekAccra(invalid)).toThrow(RangeError)
+  })
 })
 
 describe('startOfWeekAccra — row 5: Monday week start', () => {
@@ -63,9 +79,15 @@ describe('injectable now + timezone independence (UTC accessors only)', () => {
   })
 
   it('defaults to the real now when nothing is injected', () => {
-    // Independent UTC oracle (toISOString is UTC by definition). The two
-    // clock reads can only disagree within microseconds of a UTC midnight.
-    expect(todayAccra()).toBe(new Date().toISOString().slice(0, 10))
+    // UTC oracle (toISOString is UTC by definition), read on BOTH sides of
+    // the call: the rendered day can only be one of the two reads' days
+    // (the clock straddling UTC midnight between them), so accepting either
+    // adjacent day keeps the assertion deterministic on any clock — no
+    // microsecond window to concede.
+    const before = new Date().toISOString().slice(0, 10)
+    const rendered = todayAccra()
+    const after = new Date().toISOString().slice(0, 10)
+    expect(rendered === before || rendered === after).toBe(true)
   })
 
   it('answers are unchanged under process timezones that disagree with UTC', () => {

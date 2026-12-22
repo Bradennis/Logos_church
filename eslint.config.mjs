@@ -35,13 +35,37 @@ const HEX_BAN = [
 // mechanism as the hex ban (no-restricted-syntax), scoped to app/** and
 // src/**: a JSX attribute or a string literal carrying the attribute anywhere
 // else under app/ or src/ is an error. The (ops)-layout override below
-// re-declares only the hex selectors, so the hex ban survives there while the
-// scope ban steps aside.
+// re-declares the surviving selectors (hex, plus locale-money since the
+// spec 1.7 review), so those bans survive there while the scope ban steps
+// aside.
 const DATA_THEME_MESSAGE =
   'data-theme is scoped to /ops — it belongs in app/(ops)/layout.tsx only (spec 1.5 FR-3).'
 const DATA_THEME_BAN = [
   { selector: 'JSXAttribute[name.name="data-theme"]', message: DATA_THEME_MESSAGE },
   { selector: 'Literal[value="data-theme"]', message: DATA_THEME_MESSAGE },
+]
+
+// Story 1.7 review — mechanical enforcement of the sole-renderer invariant
+// (spec 1.7 Never rule): `Intl.NumberFormat` references/construction and
+// `.toLocaleString()` calls are the two ways money drifts into
+// locale-dependent formatting. core/money.ts hand-rolls the rendering, so no
+// file needs an override. Sibling locale methods are different property
+// names and stay allowed — `toLocaleDateString` powers the TZ-independence
+// oracle in src/core/time.test.ts. Test files stay exempt via the existing
+// ignores (they embed deliberate violations as lint-probe fixtures).
+const LOCALE_MONEY_MESSAGE =
+  'Locale money formatting is banned — core/money.formatCedis is the only money renderer (spec 1.7 Never rule).'
+const LOCALE_MONEY_BAN = [
+  {
+    // Covers both `new Intl.NumberFormat(...)` and a bare `Intl.NumberFormat`
+    // reference (the new-expression callee is the same MemberExpression).
+    selector: 'MemberExpression[object.name="Intl"][property.name="NumberFormat"]',
+    message: LOCALE_MONEY_MESSAGE,
+  },
+  {
+    selector: 'CallExpression[callee.type="MemberExpression"][callee.property.name="toLocaleString"]',
+    message: LOCALE_MONEY_MESSAGE,
+  },
 ]
 
 const config = [
@@ -61,7 +85,7 @@ const config = [
     // code (see src/core/env.test.ts); exempt only the hex ban there.
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN],
+      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN],
     },
   },
   {
@@ -101,16 +125,18 @@ const config = [
     files: ['app/**/*.{ts,tsx,js,jsx,mjs,cjs}', 'src/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN, ...DATA_THEME_BAN],
+      'no-restricted-syntax': ['error', ...HEX_BAN, ...DATA_THEME_BAN, ...LOCALE_MONEY_BAN],
     },
   },
   {
     // The single sanctioned home of data-theme (spec 1.5 Boundaries): the
-    // scope ban steps aside for this one file; the hex ban survives.
+    // scope ban steps aside for this one file; the hex ban and the
+    // locale-money ban (spec 1.7 review) survive — the override carves out
+    // only the ban being set aside.
     files: ['app/(ops)/layout.tsx'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN],
+      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN],
     },
   },
 ]

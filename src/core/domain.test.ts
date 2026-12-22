@@ -86,8 +86,9 @@ describe('follow-up transitions — row 7: table exactness', () => {
 })
 
 describe('ErrorCode — spine members', () => {
-  it('pre-declares CONFLICT_DUPLICATE and CAPACITY_SOFT', () => {
-    expect(ERROR_CODES).toContain('CONFLICT_DUPLICATE')
-    expect(ERROR_CODES).toContain('CAPACITY_SOFT')
+  it('pre-declares exactly CONFLICT_DUPLICATE and CAPACITY_SOFT — no extras', () => {
+    // Exact array equality (the sibling sourceLabel test's "no extras"
+    // discipline): a third member landing silently would fail here.
+    expect([...ERROR_CODES]).toEqual(['CONFLICT_DUPLICATE', 'CAPACITY_SOFT'])
   })
 })
