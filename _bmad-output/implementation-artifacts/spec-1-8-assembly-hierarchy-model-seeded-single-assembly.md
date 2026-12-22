@@ -2,7 +2,7 @@
 title: '1.8 Assembly hierarchy model, seeded single assembly'
 type: 'feature'
 created: '2026-12-22'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'd323a4b48e65d13b01dea2fedee3d2a71b1c258f'
@@ -91,6 +91,7 @@ context: ['_bmad-output/implementation-artifacts/epic-1-context.md', 'design-han
   - `corepack pnpm build` with a dead `MONGODB_URI` exported over `.env.local` (`mongodb://127.0.0.1:1/…`) → exit 0; importing `core/assembly` never connects (pinned by the child-process probe test).
   - `corepack pnpm test:e2e` → 10 passed (fresh `next build && next start` crawl; no e2e surface changes).
 - Manual checks (operator — not run in this pass; they write to the live Atlas DB): seed against Atlas (`corepack pnpm seed:assembly --name <n> --code <C>`), set `ASSEMBLY_ID` to the seeded code in `.env.local`, boot dev, and resolve the context; then the manual second-chain live-check: seed a throwaway chain (a second run with `--parent-code`, or direct documents), verify traversal, and clean it up.
+- 2026-12-22 (review-round correction): post-patch counts supersede the pass above — `assembly.test.ts` 37 tests, `seed-assembly.test.ts` 18, suite **217/217 green (19 files)**; `vitest.setup.ts` pins `ASSEMBLY_ID='ASSEMBLY-TEST'` (the resolver now schema-validates codes, so the placeholder is a valid slug); all five gates re-run green on the patched tree (lint 0, typecheck 0, build dead-URI 0, e2e 10/10).
 
 ## Spec Change Log
 
