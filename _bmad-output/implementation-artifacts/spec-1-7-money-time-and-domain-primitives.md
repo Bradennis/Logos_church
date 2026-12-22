@@ -2,7 +2,7 @@
 title: '1.7 Money, time and domain primitives'
 type: 'feature'
 created: '2026-12-18'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '3a4973efb5bbfe9ba7c89ea737e93031f06bceca'
@@ -106,6 +106,8 @@ Appended by the implementer (subagent run), pre-review-handoff.
 - 2026-12-22 (review-round verification, orchestrator): all eight patch bullets verified in tree. Two orchestrator corrections during verification: (1) `LOCALE_MONEY_BAN` extended into the `app/(ops)/layout.tsx` override block — the implementer flagged that 1.5's carve-out (which re-declares the rule with `HEX_BAN` only) would have left that single file exempt from the new ban; the override now steps aside only the data-theme ban. (2) `src/ui-page.test.ts` strict-null fix — the implementer ran tests + lint but not typecheck, and `tsc` caught `line` possibly-undefined / `prefix` possibly-null (vitest transpiles without typechecking); fixed with optional chaining, runtime behavior unchanged. Trailing LF restored on the new pin file. Gates on the final tree: lint 0, typecheck 0, unit 162/162 (17 files — +4: invalid-Date ×2, year padding, trend byte pin), build 0 with dead-URI posture, e2e 10/10. Observation: theming pin (b) ran 54.7s against its 60s test timeout (five ESLint child loads ≈ 10.9s each on a machine ~2x slower than the 1.5 baseline, post-suspend) — recorded in `deferred-work.md` as a hardening candidate, not a gate failure.
 
 ## Spec Change Log
+
+- 2026-12-22: Review round 1 applied (17 findings → 8 patch bullets: invalid-Date RangeError guard + year padding in `time.ts`, deterministic default-now assertion, exact-array `ERROR_CODES` pin, locale-money ESLint ban across all three lint blocks, `MONEY_TREND` byte pin, README money row, JSDoc codepoint discipline; 1 defer — the /ui wiring pin, gated on the owner's authenticated-e2e test-infra decision; 6 rejections: 1 false, 4 low, 1 spec-edit rule). Two orchestrator corrections during verification: the locale-money ban extended into the `(ops)/layout.tsx` override (1.5's carve-out would have exempted that file), and a strict-null fix in `src/ui-page.test.ts` (the implementer ran tests + lint but not typecheck). No frozen-section changes. No `intent_gap`/`bad_spec` — no loopback; `review_loop_iteration` stays 0.
 
 ## Review Triage Log
 
