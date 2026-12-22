@@ -15,7 +15,13 @@
 //
 // Explicit .ts import specifiers: the seed CLI loads this module through plain
 // Node type-stripping, which requires full specifiers.
-import { ObjectId, type Collection, type IndexDescription, type MongoClient } from 'mongodb'
+import {
+  ObjectId,
+  type ClientSession,
+  type Collection,
+  type IndexDescription,
+  type MongoClient,
+} from 'mongodb'
 import { z } from 'zod'
 import { getDb } from './db.ts'
 import { env } from './env.ts'
@@ -244,6 +250,16 @@ function isDuplicateKeyError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 11000
 }
 
+export interface AssemblyInsertOptions {
+  /**
+   * Join the caller's transaction (Story 1.6): every read and write of this
+   * insert then runs on the session, so the domain write and its audit row
+   * commit together inside `mutate()`. Omitted — the standalone behavior,
+   * unchanged from 1.8 (the existing ACs and tests are untouched).
+   */
+  session?: ClientSession
+}
+
 /**
  * Inserts one Assembly document — the seed CLI's only write path ("the seed
  * writes only through the core/assembly collection accessor", spec 1.8).
@@ -255,7 +271,9 @@ function isDuplicateKeyError(error: unknown): boolean {
 export async function insertAssembly(
   collection: Collection<AssemblyDocument>,
   input: AssemblyInsertInput,
+  options: AssemblyInsertOptions = {},
 ): Promise<AssemblyInsertResult> {
+  const { session } = options
   if (!ASSEMBLY_CODE_PATTERN.test(input.code)) {
     throw new AssemblyError(
       `assembly code "${input.code}" does not match ${ASSEMBLY_CODE_PATTERN.source} — 3-20 characters, uppercase letters, digits and hyphens only.`,
@@ -267,7 +285,7 @@ export async function insertAssembly(
 
   let parentId: ObjectId | null = null
   if (input.parentCode !== undefined) {
-    const parent = await collection.findOne({ code: input.parentCode })
+    const parent = await collection.findOne({ code: input.parentCode }, { session })
     if (parent === null) {
       throw new AssemblyError(
         `parent assembly with code "${input.parentCode}" not found in the "${ASSEMBLIES_COLLECTION}" collection — seed the parent first (or omit --parent-code); nothing was created.`,
@@ -285,11 +303,11 @@ export async function insertAssembly(
   })
 
   try {
-    await collection.insertOne(document)
+    await collection.insertOne(document, { session })
     return { status: 'created', assembly: toAssemblyContext(document) }
   } catch (error) {
     if (isDuplicateKeyError(error)) {
-      const existing = await collection.findOne({ code: input.code })
+      const existing = await collection.findOne({ code: input.code }, { session })
       if (existing !== null) {
         return { status: 'already-seeded', assembly: toAssemblyContext(existing) }
       }

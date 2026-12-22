@@ -9,8 +9,11 @@
 // use. Re-runs with the same --code are refused by the unique index (E11000)
 // and reported as "already seeded" — never duplicated.
 //
-// Note (spec): mutate()/audit stamping with the `system:bootstrap` actor
-// arrives with Story 1.6; until then this CLI marks the origin in its output.
+// Audit stamping (Story 1.6): the create runs inside core/audit's mutate() —
+// the domain insert and its `system:bootstrap` audit row commit in ONE
+// transaction; the row's entity is stamped with the new Assembly's id once
+// insertAssembly mints it. The already-seeded report probes the unique code
+// first, so a re-run never opens a transaction and never writes an audit row.
 //
 // This module is import-safe (no side effects until runSeedAssemblyCli is
 // called); the main guard below only fires when invoked as the script. Core
@@ -191,22 +194,65 @@ export async function runSeedAssemblyCli(argv: string[], io: CliIo = consoleIo):
     const { assemblyCollection, ensureAssemblyIndexes, insertAssembly } = await import(
       '../core/assembly.ts'
     )
+    const { mutate } = await import('../core/audit.ts')
     const collection = assemblyCollection(client)
     await ensureAssemblyIndexes(collection)
-    const result = await insertAssembly(collection, { name, code, level: 'assembly', parentCode })
-    if (result.status === 'created') {
-      io.log(`Created assembly: ${result.assembly.name}`)
-      io.log(`  code: ${result.assembly.code}`)
-      io.log(`  level: ${result.assembly.level}`)
-      io.log(`  parent: ${parentCode ?? 'none (root)'}`)
-      io.log(`  paste into .env.local: ASSEMBLY_ID=${code}`)
-      io.log('  origin: system:bootstrap (audit stamping lands with Story 1.6)')
-    } else {
-      io.log(`Assembly already seeded: ${result.assembly.name}`)
-      io.log(`  code: ${result.assembly.code}`)
-      io.log(`  level: ${result.assembly.level}`)
+
+    // Re-run contract (AD-7 idempotency anchor): probe the unique code first,
+    // so the already-seeded report never opens a transaction and never writes
+    // an audit row — the unique index remains the structural refusal, and the
+    // probe is this CLI's fail-before-write read gate.
+    const existing = await collection.findOne({ code })
+    if (existing !== null) {
+      io.log(`Assembly already seeded: ${existing.name}`)
+      io.log(`  code: ${existing.code}`)
+      io.log(`  level: ${existing.level}`)
       io.log('  The unique code index refused the duplicate — nothing was created.')
+      return 0
     }
+
+    // The create (Story 1.6): domain insert + audit row in ONE transaction —
+    // actor `system:bootstrap`; the row's entity is stamped with the new
+    // Assembly's id once insertAssembly mints it (the payload cannot know it
+    // upfront). A lost seed race (the probe passed, the unique index refused)
+    // aborts loudly and nothing commits; a re-run reports the existing
+    // Assembly.
+    const result = await mutate(
+      {
+        actor: 'system:bootstrap',
+        action: 'assembly.create',
+        entity: { collection: 'assemblies', assemblyId: null },
+        before: null,
+        after: { code, name, level: 'assembly', parentCode: parentCode ?? null },
+        meta: { source: 'seed:assembly' },
+      },
+      async (tx) => {
+        const inserted = await insertAssembly(
+          collection,
+          { name, code, level: 'assembly', parentCode },
+          { session: tx.session },
+        )
+        if (inserted.status !== 'created') {
+          throw new Error(
+            `the unique code index refused "${code}" inside the seed transaction — another seed won the race; nothing was committed. Re-run to report the existing Assembly.`,
+          )
+        }
+        tx.stamp({
+          entity: {
+            assemblyId: inserted.assembly.assemblyId,
+            docId: inserted.assembly.assemblyId,
+          },
+        })
+        return inserted
+      },
+      { client },
+    )
+    io.log(`Created assembly: ${result.assembly.name}`)
+    io.log(`  code: ${result.assembly.code}`)
+    io.log(`  level: ${result.assembly.level}`)
+    io.log(`  parent: ${parentCode ?? 'none (root)'}`)
+    io.log(`  paste into .env.local: ASSEMBLY_ID=${code}`)
+    io.log('  origin: system:bootstrap (audit row committed in the same transaction)')
     return 0
   } catch (error) {
     io.error('Failed to create the assembly — nothing was reported as created.')

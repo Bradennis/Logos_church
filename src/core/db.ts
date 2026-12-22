@@ -4,7 +4,7 @@
 // connects. That is what keeps the 1.1 build gate green with no DB reachable.
 // Explicit .ts import: the seed CLI loads this module through plain Node
 // type-stripping, which requires full specifiers.
-import { MongoClient, type Db, type MongoClientOptions } from 'mongodb'
+import { MongoClient, ObjectId, type Db, type MongoClientOptions } from 'mongodb'
 import { env } from './env.ts'
 
 // Cached on globalThis, not just module scope: Next dev re-evaluates modules
@@ -45,4 +45,28 @@ export function getMongoClient(options?: MongoClientOptions): MongoClient {
  */
 export function getDb(): Db {
   return getMongoClient().db()
+}
+
+// ── ObjectId surface (Story 1.6; AD-13) ────────────────────────────────────
+// The kernel's only runtime ObjectId source outside core/assembly's own
+// boundary use. Story 1.6's lint rule confines runtime driver imports to
+// core/db, core/assembly and test files — so core/repositories.ts (and any
+// later core module that mints or parses ids) comes through here instead of
+// importing the driver itself. Type-only driver imports are erased and stay
+// allowed anywhere; these two functions are the runtime counterpart.
+
+/** A fresh ObjectId — the domain documents' `_id` generator. */
+export function newObjectId(): ObjectId {
+  return new ObjectId()
+}
+
+/**
+ * Parses a 24-hex string (AD-13's boundary shape — what `AssemblyContext`
+ * and repository callers carry) into an ObjectId, or `null` when malformed.
+ * Never throws on bad input: the caller names the failure (repositories
+ * raise their named `RepositoryError`).
+ */
+export function objectIdFromHexString(hex: string): ObjectId | null {
+  if (typeof hex !== 'string' || !/^[0-9a-fA-F]{24}$/.test(hex)) return null
+  return ObjectId.createFromHexString(hex)
 }

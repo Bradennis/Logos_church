@@ -184,3 +184,46 @@ describe('seed:staff wiring and parseSeedArgs unit', () => {
     if (!parsed.ok) expect(parsed.errors.join(' ')).toContain('--email was given more than once')
   })
 })
+
+// Story 1.6 retrofit pins. The live stamp path needs a real replica set (the
+// spec's documented manual check), so these pin the retrofit CONTRACT at the
+// source level — the same wiring-pin pattern as the package.json test above:
+// the CLI must stamp the creation through core/audit's mutate() with the
+// system:bootstrap actor and a sanitized summary (never the hash), and a stamp
+// failure must exit 1 naming the created user id. A revert to the pre-1.6
+// origin-only note fails these.
+describe('seed:staff audit retrofit (Story 1.6) — source wiring pin', () => {
+  const source = readFileSync(new URL('./seed-staff.ts', import.meta.url), 'utf8')
+
+  it('stamps the creation through core/audit mutate() with the system:bootstrap actor', () => {
+    expect(source).toContain("await import('../core/audit.ts')")
+    expect(source).toContain('await mutate(')
+    expect(source).toContain("actor: 'system:bootstrap'")
+    expect(source).toContain("action: 'user.create'")
+    expect(source).toContain("collection: 'users'")
+  })
+
+  it('the stamped summary is sanitized — role from the constant, no password field', () => {
+    expect(source).toContain('role: STAFF_ROLE')
+    // The payload must never carry the password: the signUpEmail body is the
+    // only place it appears, and the audit summary is built from the created
+    // user's id/name/email + the role constant.
+    const stampBlock = source.slice(
+      source.indexOf('await mutate('),
+      source.indexOf("io.log('  origin: system:bootstrap (audit stamp written)')"),
+    )
+    expect(stampBlock).not.toContain('password')
+    expect(stampBlock).not.toContain('generated')
+  })
+
+  it('a stamp failure exits 1 naming the created user id — loud, never silent', () => {
+    expect(source).toContain('audit stamp failed')
+    expect(source).toContain('Created user id: ${created.user.id}')
+    expect(source).toContain('user exists, audit missing')
+  })
+
+  it('the origin line reports the written stamp, not a future promise', () => {
+    expect(source).toContain('audit stamp written')
+    expect(source).not.toContain('audit stamping lands with Story 1.6')
+  })
+})

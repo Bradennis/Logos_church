@@ -9,8 +9,12 @@
 // output. Creates through the server-only better-auth API, so hashing, the
 // `role: 'staff'` default, and collection shapes match the app exactly.
 //
-// Note (spec): mutate()/audit stamping with the `system:bootstrap` actor
-// arrives with Story 1.6; until then this CLI marks the origin in its output.
+// Audit stamping (Story 1.6): better-auth's adapter owns the user+account
+// write (its internal atomicity is untouched), so the CLI stamps the creation
+// afterwards through core/audit's mutate() with actor `system:bootstrap` and
+// a sanitized summary — never the password hash. The stamp is its own
+// transaction; a stamp failure exits 1 naming the created user id — "user
+// exists, audit missing" is loud, never silent.
 //
 // This module is import-safe (no side effects until runSeedStaffCli is
 // called); the main guard below only fires when invoked as the script.
@@ -173,7 +177,7 @@ export async function runSeedStaffCli(argv: string[], io: CliIo = consoleIo): Pr
   if (password === undefined) generated = generatePassword()
 
   try {
-    const { auth } = await import('../core/auth/index.ts')
+    const { auth, STAFF_ROLE } = await import('../core/auth/index.ts')
     const created = await auth.api.signUpEmail({
       body: { name, email, password: (password ?? generated) as string },
     })
@@ -185,7 +189,38 @@ export async function runSeedStaffCli(argv: string[], io: CliIo = consoleIo): Pr
         `  temporary password (shown once — share over a secure channel; self-service change arrives in a later story): ${generated}`,
       )
     }
-    io.log('  origin: system:bootstrap (audit stamping lands with Story 1.6)')
+
+    // Post-creation audit stamp (Story 1.6): a separate mutate() transaction —
+    // better-auth's adapter owns the user write, so this is the only stamp
+    // point. Sanitized summary only: id, name, email, role — never the hash.
+    // A failure is loud: exit 1 naming the created user id.
+    try {
+      const { mutate } = await import('../core/audit.ts')
+      await mutate(
+        {
+          actor: 'system:bootstrap',
+          action: 'user.create',
+          entity: { collection: 'users', assemblyId: null, docId: created.user.id },
+          before: null,
+          after: {
+            id: created.user.id,
+            name: created.user.name,
+            email: created.user.email,
+            role: STAFF_ROLE,
+          },
+          meta: { source: 'seed:staff' },
+        },
+        async () => undefined,
+        { client },
+      )
+    } catch (error) {
+      io.error(
+        `The staff user was created, but the audit stamp failed — user exists, audit missing. Created user id: ${created.user.id}`,
+      )
+      io.error(error instanceof Error ? error.message : String(error))
+      return 1
+    }
+    io.log('  origin: system:bootstrap (audit stamp written)')
     return 0
   } catch (error) {
     io.error('Failed to create the staff user — nothing was reported as created.')

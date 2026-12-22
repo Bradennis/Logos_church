@@ -68,6 +68,25 @@ const LOCALE_MONEY_BAN = [
   },
 ]
 
+// Story 1.6 — the driver-import ban (AD-4): runtime `mongodb`/`mongoose`
+// imports live in exactly three places — src/core/db.ts (the client/db
+// singleton), src/core/assembly.ts (its runtime ObjectId import IS the AD-13
+// stringification boundary, shipped and reviewed in 1.8), and test files.
+// The rule pins today's surface, not an ideal (spec 1.6 Design Notes): the
+// static-import ban below (`no-restricted-imports`, allowTypeImports) plus
+// the dynamic-import selectors here — `import('mongodb')` is a runtime import
+// too, and a bypass has to be structurally impossible, not a discipline.
+// Type-only imports are erased and allowed anywhere (the rule skips
+// `import type` and all-type-specifier imports; a mixed import still fires —
+// its value half IS a runtime import). core/repositories.ts and every later
+// core module come through core/db's ObjectId surface instead.
+const DRIVER_MESSAGE =
+  'Runtime mongodb/mongoose imports are confined to src/core/db.ts, src/core/assembly.ts and test files (AD-4, Story 1.6) — reach Mongo through core/db (getMongoClient/getDb) or core/db\'s ObjectId surface; type-only imports are allowed anywhere.'
+const DRIVER_SYNTAX_BAN = [
+  { selector: 'ImportExpression[source.value="mongodb"]', message: DRIVER_MESSAGE },
+  { selector: 'ImportExpression[source.value="mongoose"]', message: DRIVER_MESSAGE },
+]
+
 const config = [
   {
     ignores: [
@@ -85,7 +104,30 @@ const config = [
     // code (see src/core/env.test.ts); exempt only the hex ban there.
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN],
+      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN, ...DRIVER_SYNTAX_BAN],
+    },
+  },
+  {
+    // Story 1.6 — the static half of the driver-import ban (AD-4): runtime
+    // mongodb/mongoose imports fail everywhere except the two sanctioned core
+    // files and test files (the ignores below). allowTypeImports erases the
+    // boundary's type-only half — `import type { … } from 'mongodb'` and
+    // all-type-specifier imports pass; a mixed import still fires because its
+    // value half is a runtime import. The dynamic half
+    // (`import('mongodb')`) rides DRIVER_SYNTAX_BAN in the no-restricted-syntax
+    // blocks above — this rule cannot see ImportExpressions.
+    files: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/core/db.ts', 'src/core/assembly.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'mongodb', message: DRIVER_MESSAGE, allowTypeImports: true },
+            { name: 'mongoose', message: DRIVER_MESSAGE, allowTypeImports: true },
+          ],
+        },
+      ],
     },
   },
   {
@@ -119,24 +161,34 @@ const config = [
   },
   {
     // Story 1.5 — data-theme scope ban (FR-3), hex ban carried along so a
-    // single rule entry covers both invariants under app/ and src/. Test
-    // files carry deliberate violations as lint-probe fixtures, so the
-    // generic block's exemption applies here too.
+    // single rule entry covers both invariants under app/ and src/; the
+    // Story 1.6 driver-ban selectors ride along the same way (a later
+    // no-restricted-syntax entry replaces the generic block's for matching
+    // files — the ban list must stay complete here or the dynamic-import
+    // ban would silently vacate app/ and src/). Test files carry deliberate
+    // violations as lint-probe fixtures, so the generic block's exemption
+    // applies here too.
     files: ['app/**/*.{ts,tsx,js,jsx,mjs,cjs}', 'src/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN, ...DATA_THEME_BAN, ...LOCALE_MONEY_BAN],
+      'no-restricted-syntax': [
+        'error',
+        ...HEX_BAN,
+        ...DATA_THEME_BAN,
+        ...LOCALE_MONEY_BAN,
+        ...DRIVER_SYNTAX_BAN,
+      ],
     },
   },
   {
     // The single sanctioned home of data-theme (spec 1.5 Boundaries): the
-    // scope ban steps aside for this one file; the hex ban and the
-    // locale-money ban (spec 1.7 review) survive — the override carves out
-    // only the ban being set aside.
+    // scope ban steps aside for this one file; the hex ban, the
+    // locale-money ban (spec 1.7 review) and the driver ban (Story 1.6)
+    // survive — the override carves out only the ban being set aside.
     files: ['app/(ops)/layout.tsx'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN],
+      'no-restricted-syntax': ['error', ...HEX_BAN, ...LOCALE_MONEY_BAN, ...DRIVER_SYNTAX_BAN],
     },
   },
 ]

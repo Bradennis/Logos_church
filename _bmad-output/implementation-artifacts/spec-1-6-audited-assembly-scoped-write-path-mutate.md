@@ -70,16 +70,16 @@ context: []
 
 **Execution:**
 
-- [ ] `src/core/audit.ts` -- create `mutate(payload, run, deps?)`, AuditRow/actor types + guards, `auditLogs` collection + lazy index ensure -- the write-path core (AD-7)
-- [ ] `src/core/repositories.ts` -- factory: mandatory AssemblyContext first arg, force-injected assemblyId on writes and reads, append-only variant with no destructive surface, PROTECTED_COLLECTIONS -- AD-4/AD-7 structural enforcement
-- [ ] `src/core/domain.ts` -- add `ActionResult<T>` + `FieldErrors` + `ok()`/`err()` per AD-14 -- completes the shape 1.7 deferred to 1.6/1.8
-- [ ] `eslint.config.mjs` -- ban runtime `mongodb`/`mongoose` imports outside db.ts/assembly.ts/tests -- AC "raw model imports outside core/db fail lint"
-- [ ] `src/core/audit.test.ts` -- row shape, commit, rollback on injected run failure, rollback on audit-insert failure, actor guards, index-ensure-before-session ordering -- epics L313 pins
-- [ ] `src/core/repositories.test.ts` -- surface pins, force-injection vs hostile params, wrong-Assembly not-found -- "assembly scope cannot be bypassed"
-- [ ] `src/core/boundary.test.ts` -- lintText proofs: driver import errors in feature/app/migration paths; sanctioned files and type-only imports pass -- the 1.5/1.7 lint-proof pattern
-- [ ] `src/migration/seed-assembly.ts` + `seed-assembly.test.ts` -- wrap the insert in mutate() (actor `system:bootstrap`); update the origin line; keep arg/env/DB gate tests green
-- [ ] `src/migration/seed-staff.ts` + `seed-staff.test.ts` -- post-creation audit stamp via mutate() with a sanitized user summary (never the hash); stamp failure exits 1 naming the created user id; keep existing tests green
-- [ ] `src/core/README.md`, `src/migration/README.md` -- document the mutate()/repository contract; remove the "lands with Story 1.6" notes
+- [x] `src/core/audit.ts` -- create `mutate(payload, run, deps?)`, AuditRow/actor types + guards, `auditLogs` collection + lazy index ensure -- the write-path core (AD-7)
+- [x] `src/core/repositories.ts` -- factory: mandatory AssemblyContext first arg, force-injected assemblyId on writes and reads, append-only variant with no destructive surface, PROTECTED_COLLECTIONS -- AD-4/AD-7 structural enforcement
+- [x] `src/core/domain.ts` -- add `ActionResult<T>` + `FieldErrors` + `ok()`/`err()` per AD-14 -- completes the shape 1.7 deferred to 1.6/1.8
+- [x] `eslint.config.mjs` -- ban runtime `mongodb`/`mongoose` imports outside db.ts/assembly.ts/tests -- AC "raw model imports outside core/db fail lint"
+- [x] `src/core/audit.test.ts` -- row shape, commit, rollback on injected run failure, rollback on audit-insert failure, actor guards, index-ensure-before-session ordering -- epics L313 pins
+- [x] `src/core/repositories.test.ts` -- surface pins, force-injection vs hostile params, wrong-Assembly not-found -- "assembly scope cannot be bypassed"
+- [x] `src/core/boundary.test.ts` -- lintText proofs: driver import errors in feature/app/migration paths; sanctioned files and type-only imports pass -- the 1.5/1.7 lint-proof pattern
+- [x] `src/migration/seed-assembly.ts` + `seed-assembly.test.ts` -- wrap the insert in mutate() (actor `system:bootstrap`); update the origin line; keep arg/env/DB gate tests green
+- [x] `src/migration/seed-staff.ts` + `seed-staff.test.ts` -- post-creation audit stamp via mutate() with a sanitized user summary (never the hash); stamp failure exits 1 naming the created user id; keep existing tests green
+- [x] `src/core/README.md`, `src/migration/README.md` -- document the mutate()/repository contract; remove the "lands with Story 1.6" notes
 
 **Acceptance Criteria:**
 
@@ -88,6 +88,20 @@ context: []
 - Given both seed CLIs, when run with bad args or an unreachable DB, then they still exit non-zero before any write (the existing gate tests stay green)
 
 ## Implementation Notes
+
+## Implementation Notes
+
+- Implemented 2026-12-22 on top of `f622933` (baseline `dd5a5bc`). All ten execution tasks landed; five gates green: lint 0, typecheck 0, unit suite 278/278 (217 existing + 61 new: audit 23, repositories 16, boundary 11, domain 3, seed-retrofit 8), dead-URI build exit 0, e2e 10/10. Seed gate tests (bad args / unreachable DB → non-zero before any write) stayed green untouched.
+- **Deviation (defensible, flagged):** the task list has no `src/core/db.ts` line, but the lint rule confines RUNTIME driver imports to db.ts/assembly.ts/tests — so `repositories.ts` cannot import `ObjectId` at runtime. Additive exports `newObjectId()` / `objectIdFromHexString()` (null on malformed, never throws) were added to `db.ts` instead; the driver import stays confined. The code map describes db.ts as "the only sanctioned runtime driver home" without forbidding additive exports, and the Never list does not cover it.
+- **Deviation (additive, per the code map's own wording):** `insertAssembly` gained the optional `{ session }` third arg exactly as the code map prescribes ("additive optional session passthrough only"); its standalone behavior and 1.8's ACs/tests are unchanged.
+- `mutate()` handle shape: the run callback receives `{session, collection, bound(name), stamp()}`. `collection`/`bound` are narrow explicit-method handles (findOne/insertOne/updateOne/findOneAndUpdate — no delete, no Proxy/raw passthrough; merging options into `insertOne(doc)` would corrupt the doc). AD-8 headroom proven by test: `bound('counters').findOneAndUpdate($inc)` + insert commit together.
+- `MutateCollection` has no `deleteOne`/`deleteMany` by design (v1 doctrine: no hard deletes) and the repository factory exposes none; corrections ride story-built mutate()-routed methods.
+- Seed-assembly retrofit: the already-seeded report probes `findOne({code})` BEFORE `mutate()` — a re-run never opens a transaction and never writes an audit row (deterministic "re-run → already-seeded exit 0"). A lost seed race inside the transaction throws a named race error → abort → nothing commits; the next run reports the existing Assembly. `insertAssembly`'s E11000 catch remains as the structural backstop.
+- Seed-staff retrofit: post-creation separate `mutate()` stamp (better-auth's adapter owns the user write); sanitized summary `{id, name, email, role: STAFF_ROLE}` — never the password hash; stamp failure → `io.error` naming the created user id + exit 1 ("user exists, audit missing" loud).
+- Lint rule detail: the dynamic-import half (`import('mongodb')`) rides `no-restricted-syntax` selectors spread into ALL THREE existing blocks (flat config: the last matching block's rule wins per file) — and those blocks' test-file ignores were NOT extended, so dynamic driver imports stay banned even in the sanctioned files (strictly safer; documented in the config comment). Verified against ESLint 9.39.5 core behavior: `import type` and all-type-specifier imports pass; mixed imports fire (the value half is runtime).
+- Compile pins ride the typecheck gate (vitest strips types): repositories' append-only surface excludes `updateById` at the type level (`'updateById' extends keyof typeof repo ? true : false` = false); domain's ActionResult arms + `err()` composition pinned likewise.
+- Live transaction path (Atlas M0 replica set) is NOT unit-tested — the owner's standing 2026-12-22 decision (no mongodb-memory-server); the fake client/session seams prove commit/abort/row-shape/ordering, and the spec's Manual Checks section is the documented operator verification.
+- Deferred per deferred-work.md (intentionally NOT added): a behavioral pin of the seed CLIs' live write path needs a collection seam on `runSeedAssemblyCli` / a live-DB fixture — owner test-infra decision; only source-presence wiring pins landed.
 
 ## Spec Change Log
 

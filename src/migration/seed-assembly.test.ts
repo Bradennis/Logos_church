@@ -250,3 +250,39 @@ describe('seed:assembly wiring and parseSeedAssemblyArgs unit', () => {
     if (parsed.ok) expect(parsed.data.code).toBe('A'.repeat(20))
   })
 })
+
+// Story 1.6 retrofit pins. The live create path needs a real replica set (the
+// spec's documented manual check), so these pin the retrofit CONTRACT at the
+// source level — the same wiring-pin pattern as the package.json test above:
+// the create must route through core/audit's mutate() with the system:bootstrap
+// actor, join the session into insertAssembly, and stamp the new Assembly's id
+// onto the audit row. A revert to the pre-1.6 direct insert fails these.
+describe('seed:assembly audit retrofit (Story 1.6) — source wiring pin', () => {
+  const source = readFileSync(new URL('./seed-assembly.ts', import.meta.url), 'utf8')
+
+  it('routes the create through core/audit mutate() with the system:bootstrap actor', () => {
+    expect(source).toContain("await import('../core/audit.ts')")
+    expect(source).toContain('await mutate(')
+    expect(source).toContain("actor: 'system:bootstrap'")
+    expect(source).toContain("action: 'assembly.create'")
+  })
+
+  it('joins the transaction session into insertAssembly and stamps the new Assembly id', () => {
+    expect(source).toContain('{ session: tx.session }')
+    expect(source).toContain('tx.stamp(')
+    expect(source).toContain('assemblyId: inserted.assembly.assemblyId')
+  })
+
+  it('probes the unique code before mutating, so a re-run never opens a transaction', () => {
+    // The already-seeded report must short-circuit before mutate() runs.
+    const probeIndex = source.indexOf('const existing = await collection.findOne({ code })')
+    const mutateIndex = source.indexOf('await mutate(')
+    expect(probeIndex).toBeGreaterThan(-1)
+    expect(mutateIndex).toBeGreaterThan(probeIndex)
+  })
+
+  it('the origin line reports the committed audit row, not a future promise', () => {
+    expect(source).toContain('audit row committed in the same transaction')
+    expect(source).not.toContain('audit stamping lands with Story 1.6')
+  })
+})
