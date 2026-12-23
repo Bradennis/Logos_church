@@ -12,8 +12,10 @@ import {
   canonicalHouseholdName,
   canonicalPhone,
   householdNameSchema,
+  normalizeTagIdInputs,
   personSchema,
   statusLabel,
+  TAG_ID_CAP,
 } from './schemas'
 
 describe('personSchema — required names', () => {
@@ -27,6 +29,8 @@ describe('personSchema — required names', () => {
       phone: undefined,
       household: undefined,
       status: 'visitor',
+      // Story 2.3: the chips field defaults to the empty vocabulary.
+      tagIds: [],
     })
   })
 
@@ -223,6 +227,66 @@ describe('canonicalization — household names (the nameKey contract)', () => {
     const decomposed = 'Mensah A' + '\u0301' + 'mana'
     expect(canonicalHouseholdName(decomposed)).toBe(canonicalHouseholdName(precomposed))
     expect(canonicalHouseholdName(precomposed)).toBe('mensah ámana')
+  })
+})
+
+describe('personSchema — the TAGS chips field (Story 2.3)', () => {
+  it('carries repeated tagIds strings and defaults to the empty vocabulary', () => {
+    const parsed = personSchema.safeParse({
+      firstName: 'A',
+      lastName: 'B',
+      tagIds: ['507f1f77bcf86cd799439031', '507f1f77bcf86cd799439032'],
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.tagIds).toEqual([
+      '507f1f77bcf86cd799439031',
+      '507f1f77bcf86cd799439032',
+    ])
+    const bare = personSchema.safeParse({ firstName: 'A', lastName: 'B' })
+    expect(bare.success && bare.data.tagIds).toEqual([])
+  })
+
+  it('garbage tagIds ride the schema untouched — inertness is the normalizer\'s job', () => {
+    // The I/O matrix's "Garbage/unresolvable ids → no pill, no count (inert)":
+    // the schema never refuses a chips entry, so a crafted POST cannot turn a
+    // garbage id into a field refusal — normalizeTagIdInputs drops it.
+    const parsed = personSchema.safeParse({
+      firstName: 'A',
+      lastName: 'B',
+      tagIds: ['not-an-id', ''],
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.tagIds).toEqual(['not-an-id', ''])
+  })
+})
+
+describe('normalizeTagIdInputs — the crafted-POST bound (Story 2.3)', () => {
+  const HEX_A = '507f1f77bcf86cd799439031'
+  const HEX_B = '507f1f77bcf86cd799439032'
+
+  it('keeps 24-hex entries in submission order', () => {
+    expect(normalizeTagIdInputs([HEX_A, HEX_B])).toEqual([HEX_A, HEX_B])
+  })
+
+  it('drops garbage silently (inert, never a refusal)', () => {
+    expect(normalizeTagIdInputs(['garbage', HEX_A, '', '507f1f', HEX_B])).toEqual([HEX_A, HEX_B])
+  })
+
+  it('dedupes first-wins', () => {
+    expect(normalizeTagIdInputs([HEX_A, HEX_B, HEX_A])).toEqual([HEX_A, HEX_B])
+  })
+
+  it('caps at TAG_ID_CAP (50) after filtering and deduping', () => {
+    const many = Array.from({ length: 80 }, (_, index) =>
+      index.toString(16).padStart(24, '0'),
+    )
+    const normalized = normalizeTagIdInputs(many)
+    expect(normalized).toHaveLength(TAG_ID_CAP)
+    expect(normalized[0]).toBe(many[0])
+    expect(normalized[TAG_ID_CAP - 1]).toBe(many[TAG_ID_CAP - 1])
+    // Deduped garbage never eats the cap: 60 garbage + 60 hex → 50 hex.
+    const padded = Array.from({ length: 60 }, () => 'zz').concat(many.slice(0, 60))
+    expect(normalizeTagIdInputs(padded)).toHaveLength(TAG_ID_CAP)
   })
 })
 

@@ -23,6 +23,7 @@
 // type-only (erased, allowed anywhere) — the runtime ObjectId surface comes
 // from core/db.
 import type { MongoClient, ObjectId } from 'mongodb'
+import { formatCount } from '@/components/ui/format-count'
 import { sessionInitials } from '@/components/ui/initials'
 import { objectIdFromHexString } from '@/core/db'
 import type { AssemblyContext } from '@/core/assembly'
@@ -64,6 +65,14 @@ export interface PersonRow {
    * household — the subline then keeps 2.1's formula untouched.
    */
   householdName?: string
+  /**
+   * The Member's tag ids, stringified (AD-13) — the directory's pill column
+   * and the chips' echo resolve them against the app layer's tag-summary join
+   * (spec 2.3). Garbage never reaches a row (the action's normalization), and
+   * unresolvable ids render no pill (inert): the join source lists LIVE tags
+   * only, so deleted tags' pills vanish at render.
+   */
+  tagIds: string[]
 }
 
 /** The 1-based inclusive positions of the rows a page shows. */
@@ -116,6 +125,9 @@ function toRow(doc: PersonDocument, householdName?: string): PersonRow {
     status: doc.status,
     joinedAt: doc.joinedAt,
     householdName,
+    // ids stringified at the boundary (AD-13) — the pills/chips resolve hex,
+    // never ObjectId.
+    tagIds: (doc.tagIds ?? []).map((tagId) => tagId.toHexString()),
   }
 }
 
@@ -196,6 +208,53 @@ export async function listPeoplePage(
   }
 }
 
+// ── The tag counts + the register size (Story 2.3) ──────────────────────────
+
+/**
+ * The board's live counts (spec 2.3 Design Notes): ONE indexed
+ * $unwind+$group aggregation over people maps tagId→member count for the
+ * whole grid — derived, never denormalized (no stored counters). The
+ * {assemblyId, tagIds} multikey index (PEOPLE_INDEXES) backs the $match and
+ * the $group; soft-deleted tags' orphan ids ride the map harmlessly (their
+ * cards are gone — the board lists live tags only). The people indexes are
+ * ensured first (DDL never sits inside a transaction); the client seam keeps
+ * this DB-free testable.
+ */
+export async function tagMemberCounts(
+  ctx: AssemblyContext,
+  options: PeopleQueryOptions = {},
+): Promise<Map<string, number>> {
+  const assemblyId = requireScopedAssemblyId(ctx)
+  await ensurePeopleIndexesOnce(options.client)
+  const rows = await peopleCollection(options.client)
+    .aggregate([
+      { $match: { assemblyId } },
+      { $unwind: '$tagIds' },
+      { $group: { _id: '$tagIds', count: { $sum: 1 } } },
+    ])
+    .toArray()
+  const counts = new Map<string, number>()
+  for (const row of rows as unknown as Array<{ _id: ObjectId; count: number }>) {
+    counts.set(row._id.toHexString(), row.count)
+  }
+  return counts
+}
+
+/**
+ * The register's size — the /tags header subtitle's "M people" (the handoff's
+ * "214 tags · 2,384 people" pairs the tag vocabulary with the register). One
+ * countDocuments on the assemblyId-first index; Assembly-scoped in the query
+ * itself, like every read here.
+ */
+export async function countPeople(
+  ctx: AssemblyContext,
+  options: PeopleQueryOptions = {},
+): Promise<number> {
+  const assemblyId = requireScopedAssemblyId(ctx)
+  await ensurePeopleIndexesOnce(options.client)
+  return peopleCollection(options.client).countDocuments({ assemblyId })
+}
+
 // ── The duplicate lookup (warn-not-block's read half) ───────────────────────
 
 /**
@@ -274,21 +333,12 @@ export async function findHouseholdByNameKey(
 
 // ── Pure range / pagination math (testable helpers) ─────────────────────────
 
-/**
- * The thousands separator, hand-rolled: `.toLocaleString()` and
- * `Intl.NumberFormat` are lint-banned repo-wide outside tests (Story 1.7's
- * locale ban), and the header count ("2,384") must not drift into a
- * locale-dependent renderer. Groups of three from the right, comma-joined.
- */
-export function formatCount(value: number): string {
-  const sign = value < 0 ? '-' : ''
-  const digits = Math.trunc(Math.abs(value)).toString()
-  const groups: string[] = []
-  for (let end = digits.length; end > 0; end -= 3) {
-    groups.unshift(digits.slice(Math.max(0, end - 3), end))
-  }
-  return sign + groups.join(',')
-}
+// The thousands separator lives in components/ui/format-count (Story 2.3's
+// move: the tags board renders the same honest count without importing this
+// feature — the zone wall). Re-exported so every existing importer (the page,
+// the pins) keeps working through this module untouched; the import rides the
+// top import block.
+export { formatCount }
 
 /** U+2013 EN DASH — the range pattern's separator ("1–7 of 2,384"). */
 export const RANGE_EN_DASH = '–'

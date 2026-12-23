@@ -7,8 +7,9 @@
 // rows (handoff AGENTS.md "Tables"). The slot doctrine (Recorded Decisions
 // OQ-2) omits what later stories own:
 //   - checkbox column + bulk bar      → Story 2.8 (omitted);
-//   - tag pills in the TAGS column    → Story 2.3 (column renders, cells empty
-//     — "pills: the slot renders empty until 2.3 (no fictional chips)");
+//   - tag pills in the TAGS column    → LIVE with Story 2.3: the person's
+//     tagIds resolve against the app layer's tag-summary join (pills render
+//     from row.tagIds + tagPillsByTagId; unresolvable ids render nothing);
 //   - row chevron + row click → profile → Story 2.5 (omitted — a row here is
 //     plain data, never a dead link);
 //   - filter toolbar / search field   → Story 2.4 (omitted);
@@ -42,6 +43,17 @@ const PAGE_BUTTON_CLASS =
   'flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card text-sm text-ink-900 hover:bg-frost-100'
 const PAGE_BUTTON_DISABLED_CLASS = 'flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card text-sm text-ink-400 opacity-40'
 
+/**
+ * One resolved pill (Story 2.3): the app layer's tags join mapped a tag id to
+ * its display name + the tags feature's token→class string. This component
+ * renders chrome only — it never imports the tags feature (the zone wall), so
+ * the class string travels as a prop like every other cross-surface piece.
+ */
+export interface TagPillView {
+  name: string
+  className: string
+}
+
 export interface DirectoryTableProps {
   rows: PersonRow[]
   total: number
@@ -49,9 +61,22 @@ export interface DirectoryTableProps {
   pageCount: number
   /** The footer's range slot ("1–25 of 2,384", "0 of 0", "Page 4 of 2"). */
   rangeText: string
+  /**
+   * The tag id → pill resolution for the whole page (Story 2.3): LIVE tags
+   * only, so a deleted tag's pills vanish at render and an unresolvable id
+   * renders nothing (inert — the I/O matrix's "Garbage/unresolvable ids" row).
+   */
+  tagPillsByTagId: Record<string, TagPillView>
 }
 
-export function DirectoryTable({ rows, total, page, pageCount, rangeText }: DirectoryTableProps) {
+export function DirectoryTable({
+  rows,
+  total,
+  page,
+  pageCount,
+  rangeText,
+  tagPillsByTagId,
+}: DirectoryTableProps) {
   return (
     <section className="mt-6">
       {rows.length === 0 ? (
@@ -110,8 +135,23 @@ export function DirectoryTable({ rows, total, page, pageCount, rangeText }: Dire
                         </span>
                       </div>
                     </td>
-                    {/* Slot: tag pills arrive with Story 2.3 — empty, not fake. */}
-                    <td className={BODY_CELL_CLASS} data-tags-slot="" />
+                    {/* The TAGS column goes live with Story 2.3: the person's
+                        tagIds resolve against the app layer's pill join; an
+                        unresolvable id renders no pill (inert). The slot
+                        attribute survives (people-page.test.ts pins it). */}
+                    <td className={BODY_CELL_CLASS} data-tags-slot="">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {row.tagIds.map((tagId) => {
+                          const pill = tagPillsByTagId[tagId]
+                          if (pill === undefined) return null
+                          return (
+                            <span key={tagId} className={pill.className}>
+                              {pill.name}
+                            </span>
+                          )
+                        })}
+                      </span>
+                    </td>
                     {/* Honest until Epic 5's attendance data exists. */}
                     <td className={`${BODY_CELL_CLASS} ${MUTED_CLASS}`}>—</td>
                   </tr>

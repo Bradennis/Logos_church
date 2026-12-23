@@ -31,6 +31,8 @@ interface StoredPerson {
   status: string
   joinedAt: string
   householdId?: ObjectId
+  /** Story 2.3: the chips' resolved tag ids (absent when no chips toggled). */
+  tagIds?: ObjectId[]
 }
 
 interface SeedHousehold {
@@ -902,5 +904,39 @@ describe('matrix row "DB failure" — the household path refuses named, never re
     expect(holder.world!.people).toHaveLength(0)
     expect(holder.world!.auditRows).toHaveLength(0)
     expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('Story 2.3 — the Add Person chips ride person.create', () => {
+  const TAG_HEX = '507f1f77bcf86cd799439041'
+
+  it('toggled chips carry their tagIds onto the new person, deduped', async () => {
+    const formData = formWith(VALID)
+    formData.append('tagIds', TAG_HEX)
+    formData.append('tagIds', TAG_HEX)
+    const result = await addPersonAction(null, formData)
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people).toHaveLength(1)
+    expect(holder.world!.people[0]?.tagIds?.map((id) => id.toHexString())).toEqual([TAG_HEX])
+    // The audit row carries the assignment (ids stringified at every depth).
+    const create = holder.world!.auditRows.find((row) => row['action'] === 'person.create')
+    expect(create).toBeDefined()
+    const after = create?.['after'] as Record<string, unknown>
+    expect(after['tagIds']).toEqual([TAG_HEX])
+  })
+
+  it('garbage chips stay inert — dropped at save, never a refusal', async () => {
+    const formData = formWith(VALID)
+    formData.append('tagIds', 'not-an-id')
+    formData.append('tagIds', TAG_HEX)
+    const result = await addPersonAction(null, formData)
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people[0]?.tagIds?.map((id) => id.toHexString())).toEqual([TAG_HEX])
+  })
+
+  it('no chips toggled writes no tagIds field at all', async () => {
+    const result = await addPersonAction(null, formWith(VALID))
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people[0]?.tagIds).toBeUndefined()
   })
 })

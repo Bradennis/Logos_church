@@ -66,14 +66,14 @@ context: []
 
 **Execution:**
 
-- [ ] `src/features/tags/schemas.ts` — TagDocument (name, nameKey, color key, folderId?, deletedAt?) + TagFolderDocument + the 5 color keys + copy constants — validation mirrors the households contract
-- [ ] `src/features/tags/repository.ts` — tags+folder trios; tags indexes: unique partial `{assemblyId, nameKey}` (absent deletedAt) + `{assemblyId, folderId}`; people gains `{assemblyId, tagIds}` multikey (in features/people repository) — roll/counts-ready
-- [ ] `src/features/tags/queries.ts` — folder+tag listing with derived counts, one aggregation for member counts, tag summaries for chips/pills, DB-free on the client seam
-- [ ] `src/features/tags/actions.ts` — createTagAction / updateTagAction / deleteTagAction (confirm-gated, warning count) / folder create+rename+delete (refuse-while-referenced); named refusals per 2.1's gates
-- [ ] `src/features/tags/components/` — tags board (sidebar + card grid + TAG ACTIONS static card), New Tag modal (as designed), tag edit overlay (name+dots+folder select+delete warning), folder overlay
-- [ ] `app/(shell)/tags/page.tsx` — server page composing queries; crawl 3xx anonymous
-- [ ] `src/features/people/` — tagIds on schema/document/row + the pill join + chips in Add Person (checkbox-styled) + pills in the directory slot
-- [ ] tests — flip the two pins; new DB-free pins for every matrix row; counts aggregation; soft-delete pill filtering; nameKey reuse after delete
+- [x] `src/features/tags/schemas.ts` — TagDocument (name, nameKey, color key, folderId?, deletedAt?) + TagFolderDocument + the 5 color keys + copy constants — validation mirrors the households contract
+- [x] `src/features/tags/repository.ts` — tags+folder trios; tags indexes: unique partial `{assemblyId, nameKey}` (absent deletedAt) + `{assemblyId, folderId}`; people gains `{assemblyId, tagIds}` multikey (in features/people repository) — roll/counts-ready
+- [x] `src/features/tags/queries.ts` — folder+tag listing with derived counts, one aggregation for member counts, tag summaries for chips/pills, DB-free on the client seam
+- [x] `src/features/tags/actions.ts` — createTagAction / updateTagAction / deleteTagAction (confirm-gated, warning count) / folder create+rename+delete (refuse-while-referenced); named refusals per 2.1's gates
+- [x] `src/features/tags/components/` — tags board (sidebar + card grid + TAG ACTIONS static card), New Tag modal (as designed), tag edit overlay (name+dots+folder select+delete warning), folder overlay
+- [x] `app/(shell)/tags/page.tsx` — server page composing queries; crawl 3xx anonymous
+- [x] `src/features/people/` — tagIds on schema/document/row + the pill join + chips in Add Person (checkbox-styled) + pills in the directory slot
+- [x] tests — flip the two pins; new DB-free pins for every matrix row; counts aggregation; soft-delete pill filtering; nameKey reuse after delete
 
 **Acceptance Criteria:**
 
@@ -95,6 +95,8 @@ context: []
 - Folder counts derive from tag.folderId grouping; "All tags" is the virtual aggregate; header subtitle reads "N tags · M people".
 - Chips submit repeated `tagIds` form fields (checkbox inputs); the action dedupes + caps 50 (crafted-POST bound) — existence validation waits for the ports epic (core/README).
 - Edit overlay hosts delete so the /tags grid stays pixel-faithful (the pencil is the only designed per-card affordance); the folder overlay mirrors the pencil language for folders.
+- **`await connection()` in TagsBoardSection (implementation deviation, recorded)**: /people defers its boundary via `await searchParams`; /tags has no params, and Next's cacheComponents tried to prerender the Mongo reads at build time — the driver's internal clock tripped the blocking-prerender-current-time gate (surfaced by the e2e webServer's fresh build, timing-dependent). `connection()` makes the request-time boundary deterministic; commented in the page and stubbed in the page test. The dead-URI build posture holds (build exits 0; /tags ◐ PPR).
+- **The handoff's "Edited 3d ago" card line is OMITTED (slot doctrine)**: TagDocument's frozen schema is name/nameKey/color/folderId/deletedAt — no updatedAt — and the factory's mutate() does not stamp one. Rendering the line would require faking data (a slot-doctrine violation), so cards carry pill + pencil + live count only; the omission is commented in tags-board.tsx. Revisit only if a later story adds an honest updatedAt source.
 
 ## Verification
 

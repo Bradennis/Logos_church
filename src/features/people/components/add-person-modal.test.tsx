@@ -7,9 +7,11 @@
 //     (form step) + the presentational DuplicateWarning; the step TRANSITION
 //     is the action contract's job (CONFLICT_DUPLICATE → interstitial), pinned
 //     where the decision is made;
-//   - the slot doctrine (Recorded Decisions OQ-2) is pinned by ABSENCE: no
-//     tag chips (2.3), no checkboxes (2.8); the household slot went LIVE with
-//     Story 2.2 as the PNG's text input (pinned as live, inert select gone).
+//   - the slot doctrine (Recorded Decisions OQ-2): the TAGS chips went LIVE
+//     with Story 2.3 as real checkboxes (pinned below — omitted only when the
+//     vocabulary is empty); no bulk checkboxes remain (2.8); the household
+//     slot went LIVE with Story 2.2 as the PNG's text input (pinned as live,
+//     inert select gone).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -106,9 +108,48 @@ describe('Add Person overlay — the slot doctrine (Recorded Decisions OQ-2)', (
     expect(overlayMarkup).not.toContain('Households arrive with Story 2.2')
   })
 
-  it('renders NO tag chips until Story 2.3 (no fictional presets)', () => {
+  // Story 2.3 flipped this absence pin: the chips went LIVE. The empty
+  // vocabulary still omits the group entirely (the I/O matrix's "Empty tag
+  // list" row — no dead interactive controls).
+  it('omits the TAGS group entirely when no tags exist', () => {
     expect(overlayMarkup).not.toContain('Tags')
     expect(overlayMarkup).not.toContain('checkbox')
+    expect(overlayMarkup).not.toContain('name="tagIds"')
+  })
+
+  it('renders the chips as real checkboxes: repeated tagIds fields, unselected chrome on first paint', () => {
+    const markup = renderToStaticMarkup(
+      <AddPersonOverlay
+        onClose={() => undefined}
+        tagOptions={[
+          {
+            id: '507f1f77bcf86cd799439031',
+            name: 'Member',
+            selectedClassName:
+              'rounded-pill px-3 py-1 text-xs font-semibold bg-indigo-700 text-white',
+          },
+        ]}
+      />,
+    )
+    expect(markup).toContain('Tags')
+    expect(markup).toContain('type="checkbox"')
+    expect(markup).toContain('name="tagIds"')
+    expect(markup).toContain('value="507f1f77bcf86cd799439031"')
+    // First paint: nothing selected → the unselected chrome (card fill + line
+    // border); the SELECTED fill rides in per option from the app layer's
+    // tags join and only rides a checked box.
+    expect(markup).toContain('border-line bg-card')
+    expect(markup).toContain('>Member</span>')
+    expect(markup.match(/name="tagIds"/g)?.length).toBe(1)
+  })
+
+  it('a tagIds field error routes to the chips group channel, never a form-level alert', () => {
+    // INPUT_FIELD_KEYS carries 'tagIds' now: the group owns a FieldError
+    // channel like every input, so a chips refusal never masquerades as a
+    // form-level alert.
+    const view = deriveAddPersonView({ ok: false, error: { tagIds: 'Pick at most 50 tags.' } }, false)
+    expect(view.fieldErrors).toEqual({ tagIds: 'Pick at most 50 tags.' })
+    expect(view.formLevelMessages).toEqual([])
   })
 })
 

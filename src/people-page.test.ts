@@ -30,6 +30,9 @@ const CTX: AssemblyContext = {
 const holder = vi.hoisted(() => ({
   resolveAssemblyContext: vi.fn(),
   listPeoplePage: vi.fn(),
+  // Story 2.3: the page composes the tags join at the app layer — stubbed so
+  // the pin never touches a directory DB (the dead-URI posture).
+  listTagSummaries: vi.fn(),
 }))
 
 vi.mock('@/core/assembly', async (importOriginal) => {
@@ -40,6 +43,11 @@ vi.mock('@/core/assembly', async (importOriginal) => {
 vi.mock('@/features/people/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/people/queries')>()
   return { ...actual, listPeoplePage: holder.listPeoplePage }
+})
+
+vi.mock('@/features/tags/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/tags/queries')>()
+  return { ...actual, listTagSummaries: holder.listTagSummaries }
 })
 
 vi.mock('@/core/auth', () => ({
@@ -86,6 +94,10 @@ function view(overrides: Partial<DirectoryPageView> = {}): DirectoryPageView {
         // personSubline argument (row.householdName) is OBSERVED — dropping
         // it at the call site would ship green without this seed.
         householdName: 'Mensah Family',
+        // Story 2.3: one row carries a tag id so the pill join is OBSERVED —
+        // the summaries stub below resolves it (the inert id covers the
+        // "unresolvable id renders no pill" half of the same pin).
+        tagIds: ['507f1f77bcf86cd799439031', '507f1f77bcf86cd7994390ff'],
       },
       {
         id: '507f1f77bcf86cd799439022',
@@ -94,6 +106,7 @@ function view(overrides: Partial<DirectoryPageView> = {}): DirectoryPageView {
         phone: '233240001122',
         status: 'visitor',
         joinedAt: '2026-12-01T00:00:00.000Z',
+        tagIds: [],
       },
     ],
     total: 2384,
@@ -119,6 +132,12 @@ beforeEach(() => {
   vi.clearAllMocks()
   holder.resolveAssemblyContext.mockResolvedValue(CTX)
   holder.listPeoplePage.mockResolvedValue(view())
+  // Story 2.3: the live-tag vocabulary the pill/chip join resolves against —
+  // one resolvable id (the seeded row's first tag) and one deliberately
+  // absent id (the seeded row's second tag: inert, no pill).
+  holder.listTagSummaries.mockResolvedValue([
+    { id: '507f1f77bcf86cd799439031', name: 'Member', color: 'indigo-700' },
+  ])
 })
 
 describe('/people — the directory page (happy path)', () => {
@@ -149,6 +168,20 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup).toContain('—</td>')
     // The tag column renders, cells empty until Story 2.3.
     expect(markup).toContain('data-tags-slot')
+  })
+
+  it('the TAGS column goes live (Story 2.3): resolvable ids render pills, unresolvable ids render nothing', async () => {
+    const markup = await renderDirectoryAsync()
+    // The slot attribute SURVIVES on the pill cell (the pin above stays
+    // green only while it does), and the resolvable id's pill renders with
+    // the tags feature's token classes — indigo-700 fill, white ink.
+    expect(markup).toContain('data-tags-slot')
+    expect(markup).toContain('>Member</span>')
+    expect(markup).toContain('bg-indigo-700 text-white')
+    // The unresolvable id is inert: no second pill, no empty pill shell.
+    const slotCells = markup.split('data-tags-slot').length - 1
+    expect(slotCells).toBe(2)
+    expect(markup.match(/rounded-pill/g)?.length).toBe(1)
   })
 
   it('the subline appends the household segment when the row carries one (Story 2.2)', async () => {

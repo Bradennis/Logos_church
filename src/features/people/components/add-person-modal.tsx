@@ -10,8 +10,12 @@
 //     renders a typed value, not a dropdown): the typed name resolves-or-
 //     creates the household on save (the action's gate 5); blank = no
 //     household (the placeholder carries 2.1's honest slot copy);
-//   - TAGS preset chips: OMITTED until Story 2.3 (no dead interactive
-//     controls — a rendered-but-dead chip set would be fiction).
+//   - TAGS preset chips: LIVE with Story 2.3 (Recorded Decisions) — real
+//     checkboxes styled as chips: selected = the tag's own color fill,
+//     unselected = card fill + line border. The chip vocabulary rides in as
+//     props (the app layer composes the tags join — no cross-feature import);
+//     when no tags exist the TAGS group is OMITTED entirely (the I/O matrix's
+//     "Empty tag list" row — no dead interactive controls).
 //
 // The duplicate warn-not-block step (FR-4, undesigned in the handoff —
 // spec 2.1 Design Notes): inside the same modal, a warning-toned step naming
@@ -45,6 +49,12 @@ const LABEL_CLASS = 'text-xs font-semibold uppercase tracking-wide text-ink-600'
 const INPUT_CLASS =
   'mt-1.5 w-full rounded-control border border-line bg-page px-3 py-2 text-base text-ink-900 placeholder:text-ink-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200'
 const FIELD_ERROR_CLASS = 'mt-1.5 text-sm text-danger'
+// The unselected chip chrome (Recorded Decisions: "unselected = card fill +
+// line border"); the SELECTED fill rides in per option from the app layer's
+// tags join (the features/tags ↔ features/people zone wall: this component
+// never imports the tags feature — class strings are props, like the pills).
+const TAG_CHIP_BASE_CLASS =
+  'rounded-pill border border-line bg-card px-3 py-1 text-xs font-semibold text-ink-900'
 const FORM_LEVEL_ERROR_CLASS = 'text-sm font-medium text-danger'
 const WARNING_PANEL_CLASS = 'rounded-control border border-warning bg-warning/10 p-4'
 const WARNING_TITLE_CLASS = 'text-sm font-semibold text-ink-900'
@@ -85,7 +95,14 @@ function FieldError({ id, message }: { id: string; message: string }) {
  * key OUTSIDE this list is a form-level refusal (session, assembly, server):
  * named, honest, never tied to a nonexistent input. 'household' joins with
  * Story 2.2 — the live text slot owns a FieldError channel like every input. */
-const INPUT_FIELD_KEYS: readonly string[] = ['firstName', 'lastName', 'email', 'phone', 'household']
+const INPUT_FIELD_KEYS: readonly string[] = [
+  'firstName',
+  'lastName',
+  'email',
+  'phone',
+  'household',
+  'tagIds',
+]
 
 export interface AddPersonFormView {
   /** The CONFLICT_DUPLICATE message, when the action refused on a duplicate. */
@@ -130,10 +147,40 @@ export function deriveAddPersonView(
   }
 }
 
+/**
+ * One chip option: the app layer's tags join resolved to a serializable shape
+ * (id, display name, the SELECTED fill class string from the tags feature's
+ * token→class map). The overlay renders the chrome; it never imports tags.
+ */
+export interface AddPersonTagOption {
+  id: string
+  name: string
+  selectedClassName: string
+}
+
 /** The overlay body: open, wired to addPersonAction, two steps. */
-export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
+export function AddPersonOverlay({
+  onClose,
+  tagOptions = [],
+}: {
+  onClose: () => void
+  /** The chip vocabulary; empty (the default) omits the TAGS group entirely. */
+  tagOptions?: AddPersonTagOption[]
+}) {
   const initialState: AddPersonResult | null = null
   const [state, formAction] = useActionState(addPersonAction, initialState)
+  // The chips are real checkboxes (Recorded Decisions); the checked set is
+  // controlled state so the chip's fill reflects the selection — a handler
+  // setState, never an effect.
+  const [selectedTagIds, setSelectedTagIds] = useState<ReadonlySet<string>>(new Set())
+  const toggleTag = (id: string) => {
+    setSelectedTagIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
   // "Edit details" dismisses the CURRENT duplicate interstitial; the flag is
   // re-armed on every fresh submission — in the event handler below, never in
   // an effect (react-hooks/set-state-in-effect). The step itself is DERIVED
@@ -268,6 +315,48 @@ export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          {/* The TAGS group (Story 2.3): real checkboxes styled as chips —
+              selected = the tag's fill, unselected = card fill + line border;
+              repeated `tagIds` fields submit the selection. Omitted entirely
+              when no tags exist (the I/O matrix's "Empty tag list" row). */}
+          {tagOptions.length > 0 ? (
+            <div
+              role="group"
+              aria-labelledby="tags-label"
+              aria-describedby={fieldErrors.tagIds ? 'tagIds-error' : undefined}
+            >
+              <p id="tags-label" className={LABEL_CLASS}>
+                Tags
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {tagOptions.map((option) => {
+                  const selected = selectedTagIds.has(option.id)
+                  return (
+                    <label key={option.id} className="cursor-pointer">
+                      <input
+                        type="checkbox"
+                        name="tagIds"
+                        value={option.id}
+                        checked={selected}
+                        onChange={() => toggleTag(option.id)}
+                        className="sr-only"
+                        aria-describedby={fieldErrors.tagIds ? 'tagIds-error' : undefined}
+                      />
+                      <span
+                        className={selected ? option.selectedClassName : TAG_CHIP_BASE_CLASS}
+                      >
+                        {option.name}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+              {fieldErrors.tagIds ? (
+                <FieldError id="tagIds-error" message={fieldErrors.tagIds} />
+              ) : null}
+            </div>
+          ) : null}
+
           {formLevelMessages.length > 0 ? (
             <p role="alert" className={FORM_LEVEL_ERROR_CLASS}>
               {formLevelMessages.join(' ')}
@@ -300,14 +389,16 @@ export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
 }
 
 /** The header's gold "+ Add Person" trigger + the overlay it mounts. */
-export function AddPersonModal() {
+export function AddPersonModal({ tagOptions = [] }: { tagOptions?: AddPersonTagOption[] }) {
   const [open, setOpen] = useState(false)
   return (
     <>
       <Button variant="gold" onClick={() => setOpen(true)}>
         {TRIGGER_LABEL}
       </Button>
-      {open ? <AddPersonOverlay onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <AddPersonOverlay onClose={() => setOpen(false)} tagOptions={tagOptions} />
+      ) : null}
     </>
   )
 }

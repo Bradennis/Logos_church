@@ -50,6 +50,10 @@ export const PEOPLE_INDEXES: IndexDescription[] = [
   // The roll-ready grouping (spec 2.2): people grouped by Assembly +
   // household are Story 5.2's tick-unit contract; assemblyId first throughout.
   { key: { assemblyId: 1, householdId: 1 }, name: 'assembly_householdId' },
+  // The tags roll/counts-ready grouping (spec 2.3): the {assemblyId, tagIds}
+  // multikey index backs tagMemberCounts' one $unwind+$group aggregation (the
+  // board's live counts) — assemblyId first throughout.
+  { key: { assemblyId: 1, tagIds: 1 }, name: 'assembly_tagIds' },
 ]
 
 export const HOUSEHOLDS_COLLECTION = 'households'

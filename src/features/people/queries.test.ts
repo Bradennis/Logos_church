@@ -22,6 +22,7 @@ import {
   parsePageParam,
   personInitials,
   personSubline,
+  tagMemberCounts,
 } from './queries'
 
 const ASSEMBLY_A = '507f1f77bcf86cd799439011'
@@ -50,6 +51,8 @@ interface SeedPerson {
   joinedAt: string
   /** Hex of the household this row belongs to (Story 2.2 join seeds). */
   householdId?: string
+  /** Hexes of the tags this row carries (Story 2.3 counts seeds). */
+  tagIds?: string[]
 }
 
 interface StoredPerson {
@@ -62,6 +65,7 @@ interface StoredPerson {
   status: PersonStatus
   joinedAt: string
   householdId?: ObjectId
+  tagIds?: ObjectId[]
 }
 
 interface SeedHousehold {
@@ -107,6 +111,8 @@ interface FakePeopleWorld {
   skips: number[]
   limits: Array<number | undefined>
   indexSpecs: unknown[]
+  /** Every aggregate pipeline the story issued, in order (Story 2.3). */
+  aggregates: unknown[][]
 }
 
 /**
@@ -140,6 +146,8 @@ function fakePeopleWorld(
     status: seed.status ?? 'visitor',
     joinedAt: seed.joinedAt,
     householdId: seed.householdId === undefined ? undefined : new ObjectId(seed.householdId),
+    tagIds:
+      seed.tagIds === undefined ? undefined : seed.tagIds.map((hex) => new ObjectId(hex)),
   }))
   const filters: QueryFilters[] = []
   const householdFilters: HouseholdFilters[] = []
@@ -147,6 +155,7 @@ function fakePeopleWorld(
   const skips: number[] = []
   const limits: Array<number | undefined> = []
   const indexSpecs: unknown[] = []
+  const aggregates: unknown[][] = []
 
   const matches = (doc: StoredPerson, filter: QueryFilters): boolean => {
     if (filter.assemblyId !== undefined && !doc.assemblyId.equals(filter.assemblyId)) {
@@ -193,6 +202,31 @@ function fakePeopleWorld(
         return rows
       },
     }),
+    // The Story 2.3 counts aggregation: emulates the pinned pipeline
+    // ($match assemblyId → $unwind tagIds → $group _id:tagIds) over the
+    // store, so tagMemberCounts reads a real shape off one world.
+    aggregate: (pipeline: unknown[]) => {
+      aggregates.push(pipeline)
+      const match = (pipeline[0] as { $match?: { assemblyId?: ObjectId } } | undefined)?.$match
+      return {
+        toArray: async () => {
+          const counts = new Map<string, number>()
+          for (const doc of store) {
+            if (match?.assemblyId !== undefined && !doc.assemblyId.equals(match.assemblyId)) {
+              continue
+            }
+            for (const tagId of doc.tagIds ?? []) {
+              const hex = tagId.toHexString()
+              counts.set(hex, (counts.get(hex) ?? 0) + 1)
+            }
+          }
+          return [...counts.entries()].map(([id, count]) => ({
+            _id: new ObjectId(id),
+            count,
+          }))
+        },
+      }
+    },
   }
 
   const householdsMatches = (doc: StoredHousehold, filter: HouseholdFilters): boolean => {
@@ -240,6 +274,7 @@ function fakePeopleWorld(
     skips,
     limits,
     indexSpecs,
+    aggregates,
   }
 }
 
@@ -648,6 +683,90 @@ describe('household resolution — findHouseholdByNameKey (Story 2.2)', () => {
         client: world.client,
       }),
     ).not.toBeNull()
+  })
+})
+
+describe('matrix row "Live counts" — tagMemberCounts (Story 2.3)', () => {
+  const TAG_A = '507f1f77bcf86cd799439041'
+  const TAG_B = '507f1f77bcf86cd799439042'
+
+  const world = (): FakePeopleWorld =>
+    fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: '2026-01-10T00:00:00.000Z',
+        tagIds: [TAG_A, TAG_B],
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Kofi',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: '2026-02-10T00:00:00.000Z',
+        tagIds: [TAG_A],
+      },
+      {
+        // Another Assembly's carry must never ride A's counts (scope in the
+        // $match itself).
+        assemblyId: ASSEMBLY_B,
+        firstName: 'Esi',
+        lastName: 'Asare',
+        status: 'member',
+        joinedAt: '2026-03-10T00:00:00.000Z',
+        tagIds: [TAG_B],
+      },
+    ])
+
+  it('ONE indexed aggregation maps tagId→count for the whole grid', async () => {
+    const fake = world()
+    const counts = await tagMemberCounts(CTX_A, { client: fake.client })
+    expect(counts.get(TAG_A)).toBe(2)
+    expect(counts.get(TAG_B)).toBe(1)
+    expect(counts.size).toBe(2)
+    // Exactly one aggregation, with the pinned pipeline shape — the
+    // {assemblyId, tagIds} multikey index is what makes it roll-ready.
+    expect(fake.aggregates).toHaveLength(1)
+    expect(fake.aggregates[0]).toEqual([
+      { $match: { assemblyId: new ObjectId(ASSEMBLY_A) } },
+      { $unwind: '$tagIds' },
+      { $group: { _id: '$tagIds', count: { $sum: 1 } } },
+    ])
+  })
+
+  it('rows carry their tagIds stringified at the boundary (AD-13)', async () => {
+    const fake = world()
+    const view = await listPeoplePage(CTX_A, { client: fake.client })
+    const ama = view.rows.find((row) => row.firstName === 'Ama')
+    expect(ama?.tagIds).toEqual([TAG_A, TAG_B])
+    for (const row of view.rows) {
+      for (const tagId of row.tagIds) expect(tagId).toMatch(/^[0-9a-f]{24}$/)
+    }
+  })
+
+  it('a tag-less directory aggregates to an empty map — no crash', async () => {
+    const fake = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Solo',
+        lastName: 'Register',
+        status: 'visitor',
+        joinedAt: '2026-01-10T00:00:00.000Z',
+      },
+    ])
+    const counts = await tagMemberCounts(CTX_A, { client: fake.client })
+    expect(counts.size).toBe(0)
+  })
+})
+
+describe('Story 2.3 index shape — the roll-ready tagIds grouping is literal', () => {
+  it('PEOPLE_INDEXES carries {assemblyId, tagIds} assemblyId-first', () => {
+    expect(PEOPLE_INDEXES).toContainEqual({
+      key: { assemblyId: 1, tagIds: 1 },
+      name: 'assembly_tagIds',
+    })
   })
 })
 

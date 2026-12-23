@@ -20,6 +20,7 @@
 // form (honest, and identical for every spelling of the same contact).
 import type { ObjectId } from 'mongodb'
 import { z } from 'zod'
+import { OBJECT_ID_PATTERN } from '@/core/db'
 import type { DomainDocument } from '@/core/repositories'
 
 // ── Status vocabulary (Recorded Decisions OQ-3) ─────────────────────────────
@@ -96,7 +97,39 @@ export const personSchema = z.object({
   // (spec Always). The enum rides the schema so later stories (2.7's status
   // changes) validate through the same contract.
   status: z.enum(PERSON_STATUSES).default('visitor'),
+  // The TAGS chips (Story 2.3): repeated `tagIds` form fields from the
+  // checkbox-styled chips. Garbage ids are INERT, never a refusal (the I/O
+  // matrix): normalizeTagIdInputs shape-filters them at save time, so this
+  // field only carries the raw strings — no issue this field can raise.
+  tagIds: z.array(z.string()).default([]),
 })
+
+// ── Tag id normalization (Story 2.3's crafted-POST bound) ───────────────────
+// Add Person stores shape-validated tagIds WITHOUT existence validation (the
+// ports epic owns existence; core/README defers it): unresolvable ids stay
+// inert — no pill, no count. So the save path filters to 24-hex (AD-13's
+// boundary shape), dedupes first-wins, and caps at TAG_ID_CAP: a crafted POST
+// cannot inflate a person's tag list past the chip vocabulary's bound.
+export const TAG_ID_CAP = 50
+
+/**
+ * The stored tagIds' source of truth: keep 24-hex entries in submission
+ * order, deduped, capped — garbage (non-hex, empty) dropped silently. Pure
+ * and exported so the action and its pins share one implementation.
+ */
+export function normalizeTagIdInputs(raw: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const value of raw) {
+    if (typeof value !== 'string') continue
+    if (!OBJECT_ID_PATTERN.test(value)) continue
+    if (seen.has(value)) continue
+    seen.add(value)
+    out.push(value)
+    if (out.length >= TAG_ID_CAP) break
+  }
+  return out
+}
 
 export type PersonInput = z.infer<typeof personSchema>
 
@@ -139,6 +172,15 @@ export interface PersonDocument extends DomainDocument {
    * by the page's householdId→name join (queries.ts).
    */
   householdId?: ObjectId
+  /**
+   * The tags this Member carries (Story 2.3, FR-13 partial): assignment lives
+   * on the person (the households doctrine — never an array on the tag).
+   * Shape-validated at save (normalizeTagIdInputs: 24-hex, deduped, capped);
+   * NO existence validation yet (the ports epic owns it — core/README), so
+   * ids pointing at deleted/missing tags stay inert: the render joins filter
+   * them out (queries.ts + the app-layer tag-summary join).
+   */
+  tagIds?: ObjectId[]
 }
 
 /**

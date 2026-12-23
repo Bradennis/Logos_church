@@ -71,6 +71,7 @@ import {
   canonicalHouseholdName,
   canonicalPhone,
   householdNameSchema,
+  normalizeTagIdInputs,
   personSchema,
   type PersonFieldErrors,
 } from './schemas'
@@ -84,7 +85,18 @@ export type AddPersonResult = ActionResult<{ id: string }>
 // is the only intake — a crafted POST cannot mint member/inactive; Story 2.7
 // owns status changes). 'household' joins with Story 2.2: the live text slot's
 // per-input error channel (the modal's FieldError render).
-const ISSUE_FIELDS: readonly string[] = ['firstName', 'lastName', 'email', 'phone', 'household']
+// 'tagIds' joins with Story 2.3: the chips group owns a FieldError channel
+// like every input (the schema cannot raise one today — garbage is inert —
+// but the routing whitelist stays complete so a future refusal never
+// masquerades as a form-level alert).
+const ISSUE_FIELDS: readonly string[] = [
+  'firstName',
+  'lastName',
+  'email',
+  'phone',
+  'household',
+  'tagIds',
+]
 
 // The directory DB's named refusal (steps 4–6's guard): honest, retry-shaped.
 // A non-input field key, so the overlay renders it as its form-level alert.
@@ -194,6 +206,10 @@ export async function addPersonAction(
     email: formValue(formData, 'email'),
     phone: formValue(formData, 'phone'),
     household: formValue(formData, 'household'),
+    // The TAGS chips submit repeated `tagIds` fields (Design Notes); garbage
+    // entries are inert, so the raw strings ride the schema untouched and
+    // normalizeTagIdInputs shape-filters them below.
+    tagIds: formData.getAll('tagIds').filter((value): value is string => typeof value === 'string'),
   })
   if (!parsed.success) {
     const fieldErrors: PersonFieldErrors = {}
@@ -255,6 +271,15 @@ export async function addPersonAction(
       input.household === undefined
         ? undefined
         : await resolveOrCreateHouseholdId(context, actor, input.household)
+    // Story 2.3: the chips' tagIds — shape-validated (24-hex, deduped, capped
+    // at TAG_ID_CAP; the crafted-POST bound), NO existence validation (the
+    // ports epic owns it): unresolvable ids stay inert on render. Absent
+    // chips write no field at all.
+    const tagIds: ObjectId[] = []
+    for (const hex of normalizeTagIdInputs(input.tagIds)) {
+      const objectId = objectIdFromHexString(hex)
+      if (objectId !== null) tagIds.push(objectId)
+    }
     await ensurePeopleIndexesOnce()
     const repository = peopleRepository()
     id = await repository.insert(context, actor, 'person.create', {
@@ -265,6 +290,7 @@ export async function addPersonAction(
       status: input.status,
       joinedAt: utcIso(),
       ...(householdId === undefined ? {} : { householdId }),
+      ...(tagIds.length === 0 ? {} : { tagIds }),
     })
   } catch {
     return err({ server: ADD_PERSON_DB_REFUSAL })

@@ -19,7 +19,9 @@
 // failure only).
 import { Suspense } from 'react'
 import { AssemblyError, resolveAssemblyContext } from '@/core/assembly'
+import type { AddPersonTagOption } from '@/features/people/components/add-person-modal'
 import { AddPersonModal } from '@/features/people/components/add-person-modal'
+import type { TagPillView } from '@/features/people/components/directory-table'
 import { DirectoryTable } from '@/features/people/components/directory-table'
 import {
   directoryRangeText,
@@ -27,6 +29,12 @@ import {
   listPeoplePage,
   parsePageParam,
 } from '@/features/people/queries'
+// Story 2.3 — cross-surface reads compose HERE, at the app layer (the spec's
+// Always rule: "app may import any feature's queries"). The tags feature owns
+// the tag vocabulary and its token→class map; the people feature owns tagIds
+// and the pill/chip chrome. Neither imports the other.
+import { tagChipSelectedClassName, tagPillClassName } from '@/features/tags/components/tag-styles'
+import { listTagSummaries } from '@/features/tags/queries'
 
 const HEADER_TITLE_CLASS = 'text-3xl font-bold text-ink-900'
 const HEADER_COUNT_CLASS = 'text-sm text-ink-600 tabular-nums'
@@ -70,6 +78,21 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
   }
 
   const view = await listPeoplePage(context, { page })
+  // The pill/chip join (Story 2.3): ONE read of the LIVE tag summaries maps
+  // every tag id to its name + token classes. Deleted tags are absent here,
+  // so their pills vanish at render; a row's unresolvable id renders nothing
+  // (inert). Empty vocabulary → no pills and the chips group omitted.
+  const summaries = await listTagSummaries(context)
+  const tagPillsByTagId: Record<string, TagPillView> = {}
+  const tagOptions: AddPersonTagOption[] = []
+  for (const summary of summaries) {
+    tagPillsByTagId[summary.id] = { name: summary.name, className: tagPillClassName(summary.color) }
+    tagOptions.push({
+      id: summary.id,
+      name: summary.name,
+      selectedClassName: tagChipSelectedClassName(summary.color),
+    })
+  }
 
   return (
     <>
@@ -81,7 +104,7 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
           <span className={HEADER_COUNT_CLASS}>{formatCount(view.total)}</span>
         </div>
         {/* The gold "+ Add Person" CTA mounts the shared UX-DR6 modal. */}
-        <AddPersonModal />
+        <AddPersonModal tagOptions={tagOptions} />
       </header>
       <DirectoryTable
         rows={view.rows}
@@ -89,6 +112,7 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
         page={view.page}
         pageCount={view.pageCount}
         rangeText={directoryRangeText(view)}
+        tagPillsByTagId={tagPillsByTagId}
       />
     </>
   )
