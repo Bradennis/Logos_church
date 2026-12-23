@@ -61,6 +61,12 @@ describe('Add Person overlay — the handoff field layout (overlay-add-person.pn
     // overlay renders a typed value, not a dropdown).
     expect(overlayMarkup).toContain('name="household"')
     expect(overlayMarkup).toContain('placeholder="No household yet"')
+    // The label/input pairing: 2.1's slot id was `household-slot`; the live
+    // input's id is `household`, so the rendered label's for= must pair with
+    // it — a mismatch (label pointing at a nonexistent id) would ship green.
+    expect(overlayMarkup).toContain('for="household"')
+    expect(overlayMarkup).toContain('id="household"')
+    expect(overlayMarkup).not.toContain('household-slot')
   })
 
   it('wires the handoff footer: secondary Cancel left, primary "Save member" right', () => {

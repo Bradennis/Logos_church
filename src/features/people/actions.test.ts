@@ -487,6 +487,28 @@ describe('matrix row "Exact duplicate" — warn-not-block, acknowledge persists'
     expect(result.ok).toBe(true)
     expect(holder.world!.people).toHaveLength(2)
   })
+
+  it('a warned save never mints an orphan household — the duplicate refusal precedes resolve-or-create', async () => {
+    // The gate-order invariant claimed in the action's header comment: with
+    // the household step AFTER the duplicate refusal, a CONFLICT_DUPLICATE
+    // save writes nothing at all — no household row, no household.create.
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'ama@x.com', household: 'Mensah Family' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(true)
+    if (!('code' in result.error)) return
+    expect(result.error.code).toBe('CONFLICT_DUPLICATE')
+    expect(holder.world!.households).toHaveLength(0)
+    expect(
+      holder.world!.auditRows.filter((row) => row['action'] === 'household.create'),
+    ).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
 })
 
 describe('matrix row "Assembly unseeded" — named refusal carrying the seed command', () => {
@@ -696,6 +718,38 @@ describe('matrix row "Move member" — assignHouseholdAction commits audited wit
     ).toHaveLength(1)
   })
 
+  it('a TRUE reassignment audits before/after household ids (A → B)', async () => {
+    // Every other move pin starts from a household-less person, so the
+    // before-side of a real move (household A leaving, B arriving) would be
+    // unpinned: the audit row's before carries A's hex, the after B's.
+    const FAMILY_A = '507f1f77bcf86cd799439021'
+    const FAMILY_B = '507f1f77bcf86cd799439022'
+    holder.world = fakeWorld(
+      [seedPerson({ _id: new ObjectId(PERSON), householdId: new ObjectId(FAMILY_A) })],
+      {
+        households: [
+          { name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY_A },
+          { name: 'Asare Family', nameKey: 'asare family', id: FAMILY_B },
+        ],
+      },
+    )
+    const result = await assignHouseholdAction(PERSON, 'Asare Family')
+    expect(result.ok).toBe(true)
+    const assign = holder.world!.auditRows.find(
+      (row) => row['action'] === 'person.household.assign',
+    )
+    expect(assign).toBeDefined()
+    const before = assign!['before'] as Record<string, unknown>
+    const after = assign!['after'] as Record<string, unknown>
+    expect(before['householdId']).toBe(FAMILY_A)
+    expect(after['householdId']).toBe(FAMILY_B)
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(FAMILY_B)
+    // Both households pre-existed: the move created nothing.
+    expect(
+      holder.world!.auditRows.filter((row) => row['action'] === 'household.create'),
+    ).toHaveLength(0)
+  })
+
   it('the assign action fail-closes on a missing session, named and writeless', async () => {
     holder.getSession.mockResolvedValue(null)
     const result = await assignHouseholdAction(PERSON, 'Mensah Family')
@@ -755,6 +809,97 @@ describe('matrix row "DB failure" — the household path refuses named, never re
     expect('server' in result.error).toBe(true)
     expect(holder.world!.people).toHaveLength(0)
     expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('Mongo down at the household RESOLVE resolves with err({ server }) — the lookup failure is guarded too', async () => {
+    holder.world = fakeWorld([], {
+      householdsFindError: new Error('connection refused'),
+    })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'Mensah Family' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a NON-E11000 failure at the household INSERT is re-thrown untouched into the named refusal', async () => {
+    // The race branch only swallows the unique-index refusal: any other
+    // insert failure must propagate to the guard verbatim, never be
+    // misread as "the winner exists".
+    holder.world = fakeWorld([], {
+      householdsInsertError: new Error('write concern failed'),
+    })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'Mensah Family' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('the race loser whose re-resolve STILL finds nothing refuses named — no household row, no household.create', async () => {
+    // The E11000-shaped insert refusal with an EMPTY store: the re-resolve
+    // after the race still finds nothing, so the original error re-throws
+    // (the matrix's "named refusal only if re-resolve still fails"). The
+    // aborted household.create commits no audit row either way.
+    const error = new Error('E11000 duplicate key error') as Error & { code?: unknown }
+    error.code = 11000
+    holder.world = fakeWorld([], { householdsInsertError: error })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'Mensah Family' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.people).toHaveLength(0)
+    expect(
+      holder.world!.auditRows.filter((row) => row['action'] === 'household.create'),
+    ).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('the assign twin: a not-found person id aborts the update — named server refusal, no write, no revalidate', async () => {
+    const FAMILY = '507f1f77bcf86cd799439021'
+    // The household resolves (seeded); the PERSON id does not exist, so the
+    // factory's updateById throws inside mutate() and aborts — no commit, no
+    // audit row. A rejection here would be the exact regression this pins.
+    holder.world = fakeWorld([], {
+      households: [{ name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY }],
+    })
+    const result = await assignHouseholdAction('507f1f77bcf86cd799439099', 'Mensah Family')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    // The action's named refusal copy (a 'use server' file exports only
+    // async functions + types, so the test pins the literal string).
+    expect(result.error.server).toBe(
+      'The directory database could not complete the household assignment — please try again.',
+    )
+    expect(holder.world!.people).toHaveLength(0)
     expect(holder.world!.auditRows).toHaveLength(0)
     expect(holder.revalidatePath).not.toHaveBeenCalled()
   })

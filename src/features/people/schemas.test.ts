@@ -212,6 +212,18 @@ describe('canonicalization — household names (the nameKey contract)', () => {
       canonicalHouseholdName('mensah FAMILY'),
     )
   })
+
+  it('NFC-normalizes: precomposed and decomposed spellings canonicalize identically', () => {
+    // "á" as ONE precomposed codepoint (U+00C1) vs "a" + COMBINING ACUTE
+    // ACCENT (U+0301) — the decomposed shape an iOS paste or some keyboards
+    // produce. Without NFC they would mint two nameKeys for one name, and
+    // the unique index would happily store both (the race invariant's
+    // case-insensitive intent, defeated by encoding).
+    const precomposed = 'Mensah Ámana'
+    const decomposed = 'Mensah A' + '\u0301' + 'mana'
+    expect(canonicalHouseholdName(decomposed)).toBe(canonicalHouseholdName(precomposed))
+    expect(canonicalHouseholdName(precomposed)).toBe('mensah ámana')
+  })
 })
 
 describe('copy constants', () => {

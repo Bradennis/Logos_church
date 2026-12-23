@@ -82,6 +82,10 @@ function view(overrides: Partial<DirectoryPageView> = {}): DirectoryPageView {
         email: 'akosua@example.com',
         status: 'member',
         joinedAt: '2019-03-14T00:00:00.000Z',
+        // Story 2.2: one row carries a household so the table's third
+        // personSubline argument (row.householdName) is OBSERVED — dropping
+        // it at the call site would ship green without this seed.
+        householdName: 'Mensah Family',
       },
       {
         id: '507f1f77bcf86cd799439022',
@@ -145,6 +149,17 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup).toContain('—</td>')
     // The tag column renders, cells empty until Story 2.3.
     expect(markup).toContain('data-tags-slot')
+  })
+
+  it('the subline appends the household segment when the row carries one (Story 2.2)', async () => {
+    const markup = await renderDirectoryAsync()
+    // The table passes row.householdName into personSubline: the household-
+    // bearing row's rendered subline ends with the appended segment (UJ-1's
+    // disambiguation), and the household-less row keeps 2.1's frozen copy
+    // exactly — neither shape may carry the other's suffix.
+    expect(markup).toContain('>Member · Joined Mar 2019 · Mensah Family</span>')
+    expect(markup).toContain('>New Visitor · Joined Dec 2026</span>')
+    expect(markup).not.toContain('New Visitor · Joined Dec 2026 ·')
   })
 
   it('renders the en-dash range + server-side pagination links', async () => {

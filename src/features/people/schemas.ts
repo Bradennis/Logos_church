@@ -166,13 +166,17 @@ export function canonicalPhone(value: string): string {
 }
 
 /**
- * The stored/matched form of a household name: trimmed + lowercased — the
- * canonical key (nameKey) the unique `{assemblyId, nameKey}` index enforces,
- * so "Mensah Family" and "mensah family" resolve to ONE household per
- * Assembly (case-insensitive, exact canonical equality — no fuzzy matching).
+ * The stored/matched form of a household name: trimmed + NFC-normalized +
+ * lowercased — the canonical key (nameKey) the unique `{assemblyId, nameKey}`
+ * index enforces, so "Mensah Family" and "mensah family" resolve to ONE
+ * household per Assembly (case-insensitive, exact canonical equality — no
+ * fuzzy matching). NFC is part of the canonical form: a precomposed "á"
+ * (U+00C1) and "a" + COMBINING ACUTE ACCENT (U+0301) — the decomposed shape
+ * an iOS paste or some keyboards produce — must mint ONE nameKey, or the
+ * case-insensitive uniqueness intent defeats itself on pasted names.
  */
 export function canonicalHouseholdName(value: string): string {
-  return value.trim().toLowerCase()
+  return value.trim().normalize('NFC').toLowerCase()
 }
 
 // ── Copy constants ──────────────────────────────────────────────────────────

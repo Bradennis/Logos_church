@@ -2,7 +2,7 @@
 title: 'Households'
 type: 'feature'
 created: '2026-12-23'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '7ce0cce44aebcf26321677db7687a1916a18d846'
@@ -81,7 +81,34 @@ context: []
 
 ## Spec Change Log
 
+None — round 1 produced no intent_gap or bad_spec findings; no amendments.
+
 ## Review Triage Log
+
+Round 1 (2026-12-23) — 22 findings: Blind Hunter 17, Edge Case Hunter 1, Verification Gap 4 (pre-verified as filed). Verdicts: 4 false, 6 low rejected, 12 routed to patch in 8 groups; 0 defers, 0 loopbacks.
+
+- **BH-1** (tracker `in-progress` vs spec `in-review`): **false** — house pattern syncs sprint-status at the review-round commit (2.1's `7ce0cce` did exactly this; sync-sprint-status.md is the sanctioned mechanism and step-04 invokes no mid-review sync). No stale state persists.
+- **BH-2** (empty `## Implementation Notes`): **low, rejected** — cosmetic; the template ships the heading; the fix would edit this build's spec (barred).
+- **BH-3** (no matrix row for invalid person id): **low, rejected** — the matrix sits in the frozen block (adding a row is barred); the behavior fails closed and is documented in the action's docstring; its pin residue routes via G1's not-found twin.
+- **BH-4** (`ok()` without a match check): **false** — verified: the factory's `updateById` throws `RepositoryError` on not-found (`core/repositories.ts:344-348`) and on `matchedCount === 0` (`:364-368`); the guard converts it to a named refusal. The action cannot report success for a missing person.
+- **BH-5** (orphan household on a failed move): **low, rejected** — the orphan state IS the spec's Design-Notes-declared harmless empty-household case (v1 has no deletes; 5.2 filters empty groups); the action is unmounted until 2.5; v1 has no person deletes so directory-sourced ids are always valid; only a crafted call reaches it, and it fails closed; the fix would add an existence guard/branch.
+- **BH-6** (move pins never exercise a true reassignment): **low → patch G4**.
+- **BH-7** ("warned save never mints an orphan household" unpinned): **low → patch G5**.
+- **BH-8** (race's re-resolve-still-fails branch unpinned): **medium → patch G1** — grouped with BH-9/ECH-1/VG-3 (one defect cluster: the household DB-failure points + assign guard ship unpinned).
+- **BH-9** (fake's `householdsFindError`/`householdsInsertError` knobs built but unused; find/insert failures unpinned): **medium → patch G1**.
+- **BH-10** (directory table's household subline unobserved by any render test): **medium → patch G2** — grouped with VG-2 (same defect: the table→subline wiring is a caller-path gap).
+- **BH-11** (label/input pairing unpinned after `htmlFor` change): **low → patch G6**.
+- **BH-12** (no length cap on household names): **low, rejected** — verified: `firstName`/`lastName` are `.min(1)`-only, no cap (`schemas.ts:61-68`); the household field follows the same 2.1 doctrine; the fix would need a new cap constant — a product decision the spec does not make.
+- **BH-13** (session gate checks presence, not staff role): **false** — AD-9 flat role: v1 has a single flat staff role; members never log in (handoff product rule 1; PRD:123 — no RBAC). No non-staff user can exist, so session presence IS the staff gate. Same refutation as 2.1's rejected role-gate finding.
+- **BH-14** (empty-household tolerance unpinned): **low, rejected** — the state is Design-Notes-declared harmless; the fix adds a fake knob (complexity); there is no harm left to prevent.
+- **BH-15** (index name `assembly_householdId` camelCase): **false** — the convention is `assembly_<field-verbatim>`: the siblings' fields are lowercase so they read snake_case; `householdId` is the verbatim camelCase field name. The convention is applied consistently.
+- **BH-16** (`canonicalHouseholdName` does no Unicode normalization): **low → patch G7** — direct one-call fix.
+- **BH-17** (display-name-wins undocumented): **low, rejected** — the fix would edit this build's spec (barred); first-form-wins is a direct consequence of the frozen case-insensitive resolution decision, not an independent gap.
+- **ECH-1** (DB-failure knobs unused + race branch unpinned): **medium → patch G1** — grouped with BH-8/BH-9/VG-3.
+- **VG-1** (`unique: true` pinned only by circular identity assertions): **medium → patch G3** — verified from the filed evidence: `.toBe(HOUSEHOLDS_INDEXES)` / `toEqual([PEOPLE_INDEXES, HOUSEHOLDS_INDEXES])` track the mutated constant; dropping `unique: true` fails no test while the race invariant becomes fiction.
+- **VG-2** (table→subline wiring unobserved): **medium → patch G2** — verified from the filed evidence: reverting `directory-table.tsx`'s third argument keeps every gate green.
+- **VG-3** (assign action's DB-refusal path unpinned, incl. the documented not-found abort): **medium → patch G1** — verified from the filed evidence.
+- **VG-4** (households ensure-once memoization unpinned; people twin pinned twice, clone zero times): **low → patch G8** — verified from the filed evidence.
 
 ## Design Notes
 

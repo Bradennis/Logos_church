@@ -578,6 +578,46 @@ describe('matrix row "Directory join" — listPeoplePage household names (Story 
     expect(world.householdFilters).toEqual([])
     expect(world.indexSpecs).toEqual([PEOPLE_INDEXES])
   })
+
+  it('the households ensure runs once per client across household-seeded pages (M0 ops budget)', async () => {
+    // Deleting the households WeakMap would re-issue the households DDL on
+    // EVERY read (per-read createIndexes churn), and a poisoned memo would
+    // cache a failure — this pin is the households twin of the people one
+    // above, with a household-seeded world so the join's ensure actually runs.
+    const world = fakePeopleWorld(
+      [
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Akosua',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(10),
+          householdId: FAMILY,
+        },
+      ],
+      {
+        households: [
+          { assemblyId: ASSEMBLY_A, name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY },
+        ],
+      },
+    )
+    await listPeoplePage(CTX_A, { client: world.client })
+    await listPeoplePage(CTX_A, { client: world.client })
+    // One people entry + exactly ONE households entry across two reads.
+    expect(world.indexSpecs).toEqual([PEOPLE_INDEXES, HOUSEHOLDS_INDEXES])
+  })
+})
+
+describe('households index shape — the unique backstop is literal (Story 2.2)', () => {
+  it('HOUSEHOLDS_INDEXES pins the unique {assemblyId, nameKey} shape exactly', () => {
+    // The wiring pins (.toBe(HOUSEHOLDS_INDEXES), toEqual([PEOPLE_INDEXES,
+    // HOUSEHOLDS_INDEXES])) prove identity, not the flag: dropping
+    // `unique: true` would fail nothing while the race invariant became
+    // fiction. The literal shape is the pin.
+    expect(HOUSEHOLDS_INDEXES).toEqual([
+      { key: { assemblyId: 1, nameKey: 1 }, name: 'assembly_nameKey_unique', unique: true },
+    ])
+  })
 })
 
 describe('household resolution — findHouseholdByNameKey (Story 2.2)', () => {
