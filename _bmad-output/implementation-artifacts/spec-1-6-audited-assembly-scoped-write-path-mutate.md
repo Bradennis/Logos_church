@@ -2,7 +2,7 @@
 title: 'Audited, Assembly-scoped write path (mutate())'
 type: 'feature'
 created: '2026-12-22'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'dd5a5bc9ce933b0ccc5741f1769ba0a675f3ad0c'
