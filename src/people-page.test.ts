@@ -156,6 +156,36 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup).toContain('aria-label="Next page"')
   })
 
+  it('the middle page links BOTH ways: prev walks back, next walks forward', async () => {
+    // The page≥2 branches — a prev href of page+1, or a next that never
+    // disables, would ship with every gate green, so the hrefs are pinned
+    // exactly (2 of 3, with rows).
+    holder.listPeoplePage.mockResolvedValue(
+      view({ total: 60, page: 2, pageCount: 3, range: { from: 26, to: 50 } }),
+    )
+    const markup = await renderDirectoryAsync({ page: '2' })
+    expect(markup).toContain('href="/people?page=1"')
+    expect(markup).toContain('aria-label="Previous page"')
+    expect(markup).toContain('href="/people?page=3"')
+    expect(markup).toContain('aria-label="Next page"')
+    expect(markup).toContain('26–50 of 60')
+  })
+
+  it('the last page disables next — a span (aria-disabled), never a link past the end', async () => {
+    holder.listPeoplePage.mockResolvedValue(
+      view({ total: 60, page: 3, pageCount: 3, range: { from: 51, to: 60 } }),
+    )
+    const markup = await renderDirectoryAsync({ page: '3' })
+    // No next link exists: no "Next page" label, no ?page=4 href — the slot
+    // is the disabled span instead.
+    expect(markup).not.toContain('aria-label="Next page"')
+    expect(markup).not.toContain('href="/people?page=4"')
+    expect(markup).toContain('aria-disabled="true"')
+    // Prev still walks back (page 3 is not page 1).
+    expect(markup).toContain('href="/people?page=2"')
+    expect(markup).toContain('aria-label="Previous page"')
+  })
+
   it('an out-of-range page renders the honest empty card, not a crash', async () => {
     holder.listPeoplePage.mockResolvedValue(
       view({ rows: [], total: 50, page: 4, pageCount: 2, range: null }),

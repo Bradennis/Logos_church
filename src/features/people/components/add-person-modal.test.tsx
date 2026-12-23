@@ -10,6 +10,8 @@
 //   - the slot doctrine (Recorded Decisions OQ-2) is pinned by ABSENCE: no
 //     tag chips (2.3), no checkboxes (2.8), household inert until 2.2.
 import { renderToStaticMarkup } from 'react-dom/server'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-dom', async (importOriginal) => {
@@ -20,7 +22,14 @@ vi.mock('react-dom', async (importOriginal) => {
   }
 })
 
-import { AddPersonModal, AddPersonOverlay, DuplicateWarning } from './add-person-modal'
+import type { AddPersonResult } from '../actions'
+import { ADD_PERSON_SESSION_REFUSAL } from '../schemas'
+import {
+  AddPersonModal,
+  AddPersonOverlay,
+  DuplicateWarning,
+  deriveAddPersonView,
+} from './add-person-modal'
 
 const overlayMarkup = renderToStaticMarkup(<AddPersonOverlay onClose={() => undefined} />)
 
@@ -104,10 +113,94 @@ describe('Add Person overlay — the duplicate interstitial (undesigned step)', 
   })
 
   it('the overlay\'s initial paint shows the form step, not the interstitial', () => {
-    // The step is driven by the action result (useEffect); first paint is the
-    // form, and the footer reads "Save member" — not "Save anyway".
+    // The step is driven by the derived view (the pure helper below); first
+    // paint has no state, so the footer reads "Save member" — not "Save
+    // anyway".
     expect(overlayMarkup).not.toContain('Save anyway')
     expect(overlayMarkup).not.toContain('Edit details')
+  })
+})
+
+describe('deriveAddPersonView — the ActionResult→view derivation (pure, DB-free)', () => {
+  const MESSAGE =
+    'Possible duplicate — an existing member already carries this contact: ' +
+    'Ama Mensah (Member · ama@x.com). Saving anyway keeps both records.'
+  const DUPLICATE: AddPersonResult = {
+    ok: false,
+    error: { code: 'CONFLICT_DUPLICATE', message: MESSAGE },
+  }
+
+  it('no state yet: nothing is shown', () => {
+    expect(deriveAddPersonView(null, false)).toEqual({
+      duplicateMessage: null,
+      confirmingDuplicate: false,
+      fieldErrors: {},
+      formLevelMessages: [],
+    })
+  })
+
+  it('a CONFLICT_DUPLICATE answer mounts the interstitial; dismissal flips it off and a fresh submission re-arms it', () => {
+    const shown = deriveAddPersonView(DUPLICATE, false)
+    expect(shown.duplicateMessage).toBe(MESSAGE)
+    expect(shown.confirmingDuplicate).toBe(true)
+    expect(shown.fieldErrors).toEqual({})
+    expect(shown.formLevelMessages).toEqual([])
+    // "Edit details" dismisses the CURRENT answer…
+    const dismissed = deriveAddPersonView(DUPLICATE, true)
+    expect(dismissed.confirmingDuplicate).toBe(false)
+    // …and the next submission re-arms the same answer's interstitial — a
+    // stale dismissal can never make duplicates unsaveable.
+    expect(deriveAddPersonView(DUPLICATE, false).confirmingDuplicate).toBe(true)
+  })
+
+  it('input-field FieldErrors route to the per-input channel only', () => {
+    const view = deriveAddPersonView(
+      {
+        ok: false,
+        error: { firstName: 'First name is required.', email: 'Enter a valid email address.' },
+      },
+      false,
+    )
+    expect(view.fieldErrors).toEqual({
+      firstName: 'First name is required.',
+      email: 'Enter a valid email address.',
+    })
+    expect(view.duplicateMessage).toBeNull()
+    expect(view.confirmingDuplicate).toBe(false)
+    expect(view.formLevelMessages).toEqual([])
+  })
+
+  it('non-field refusals (session, assembly, server) become one form-level alert', () => {
+    const session = deriveAddPersonView(
+      { ok: false, error: { session: ADD_PERSON_SESSION_REFUSAL } },
+      false,
+    )
+    expect(session.formLevelMessages).toEqual([ADD_PERSON_SESSION_REFUSAL])
+    // fieldErrors keeps the raw refusal keys (no input renders them); the
+    // form-level alert is the channel that displays them.
+    expect(session.fieldErrors).toEqual({ session: ADD_PERSON_SESSION_REFUSAL })
+    expect(session.confirmingDuplicate).toBe(false)
+
+    const server = deriveAddPersonView(
+      { ok: false, error: { server: 'The directory database could not complete the save.' } },
+      false,
+    )
+    expect(server.formLevelMessages).toEqual([
+      'The directory database could not complete the save.',
+    ])
+  })
+
+  it('the interstitial step mounts the acknowledge hidden field with value "1" — conditionally (source pin)', () => {
+    // The no-renderer doctrine: the field's conditional mount is pinned from
+    // source — deleting it, or making it value-driven (a controlled input
+    // without onChange), would ship with the suite green.
+    const source = readFileSync(
+      fileURLToPath(new URL('./add-person-modal.tsx', import.meta.url)),
+      'utf8',
+    )
+    expect(source).toMatch(
+      /confirmingDuplicate \? \(\s*<input type="hidden" name="acknowledge" value="1" \/>\s*\) : null/,
+    )
   })
 })
 

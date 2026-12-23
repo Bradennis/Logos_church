@@ -89,7 +89,10 @@ interface FakePeopleWorld {
  * cursor records the sort/skip/limit it was handed and applies them on
  * toArray, the shape listPeoplePage rides.
  */
-function fakePeopleWorld(seeds: SeedPerson[]): FakePeopleWorld {
+function fakePeopleWorld(
+  seeds: SeedPerson[],
+  knobs: { createIndexesError?: Error } = {},
+): FakePeopleWorld {
   const store: StoredPerson[] = seeds.map((seed) => ({
     _id: new ObjectId(),
     assemblyId: new ObjectId(seed.assemblyId),
@@ -118,6 +121,11 @@ function fakePeopleWorld(seeds: SeedPerson[]): FakePeopleWorld {
   const peopleCollection = {
     createIndexes: async (specs: unknown) => {
       indexSpecs.push(specs)
+      // The ensure-failure knob (the audit.test.ts fakeMongo precedent): the
+      // attempt is recorded, then the DDL refuses.
+      if (knobs.createIndexesError !== undefined) {
+        throw knobs.createIndexesError
+      }
     },
     countDocuments: async (filter: QueryFilters) => {
       filters.push(filter)
@@ -319,6 +327,35 @@ describe('matrix row "Pagination" — listPeoplePage', () => {
     for (const row of view.rows) {
       expect(row.id).toMatch(/^[0-9a-f]{24}$/)
     }
+  })
+})
+
+describe('index ensure — once per client, failures dropped and re-issued (the audit.test.ts precedent)', () => {
+  it('a second listPeoplePage on the same client does not re-ensure (M0 ops budget)', async () => {
+    // Deleting the WeakMap would re-issue the DDL per read — this is the pin.
+    const world = fakePeopleWorld([])
+    await listPeoplePage(CTX_A, { client: world.client })
+    await listPeoplePage(CTX_A, { client: world.client })
+    expect(world.indexSpecs).toEqual([PEOPLE_INDEXES])
+  })
+
+  it('a failed ensure rejects the caller and the next call re-issues the DDL', async () => {
+    const world = fakePeopleWorld([], {
+      createIndexesError: new Error('index build refused'),
+    })
+    await expect(listPeoplePage(CTX_A, { client: world.client })).rejects.toThrowError(
+      'index build refused',
+    )
+    // Nothing past the ensure ran — no directory read.
+    expect(world.filters).toEqual([])
+    // The memo dropped the failure: the fake's own error is permanent, so a
+    // second call on the SAME client fails again — proving the retry path
+    // re-issues the DDL rather than caching the rejection (deleting the
+    // pending.catch drop would ship a permanently poisoned memo).
+    await expect(listPeoplePage(CTX_A, { client: world.client })).rejects.toThrowError(
+      'index build refused',
+    )
+    expect(world.indexSpecs).toHaveLength(2)
   })
 })
 

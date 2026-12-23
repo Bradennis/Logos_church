@@ -16,6 +16,13 @@
 //      insert and its `person.create` audit row commit in ONE transaction,
 //      actor = the Staff User id; then revalidatePath('/people').
 //
+// Steps 4–5's directory-DB awaits are GUARDED: a MongoDB failure returns a
+// NAMED NON-FIELD refusal — the action NEVER rejects on the directory DB, so
+// useActionState always receives an update and the form is never lost to the
+// root error boundary (the frozen "server actions return ActionResult"
+// contract). revalidatePath('/people') sits OUTSIDE the guard: its failure is
+// Next cache internals, not the directory DB.
+//
 // A 'use server' file may export ONLY async functions (plus types): the copy
 // constants live in schemas.ts and the duplicate copy in queries.ts, so the
 // exported surface stays legal.
@@ -41,17 +48,26 @@ import {
 /** The action's result shape (AD-14 ActionResult): success carries the new id. */
 export type AddPersonResult = ActionResult<{ id: string }>
 
-// The field names the schema can refuse on — the whitelist the issue→FieldErrors
-// mapping walks (auth's first-message-wins pattern, per field).
-const ISSUE_FIELDS: readonly string[] = ['firstName', 'lastName', 'email', 'phone', 'status']
+// The fields the ACTION parses — the whitelist the issue→FieldErrors mapping
+// walks (auth's first-message-wins pattern, per field). Status is deliberately
+// ABSENT: intake NEVER parses a submitted status (the schema's visitor default
+// is the only intake — a crafted POST cannot mint member/inactive; Story 2.7
+// owns status changes).
+const ISSUE_FIELDS: readonly string[] = ['firstName', 'lastName', 'email', 'phone']
 
+// The directory DB's named refusal (steps 4–5's guard): honest, retry-shaped.
+// A non-input field key, so the overlay renders it as its form-level alert.
+// Not exported — a 'use server' file exports only async functions (plus
+// types), and the modal never needs the constant itself.
+const ADD_PERSON_DB_REFUSAL =
+  'The directory database could not complete the save — please try again.'
+
+/** Raw string extraction — the schema's preprocess (absentWhenBlank,
+ * schemas.ts) owns trim/blank→absent, so this stays a typeof check: one
+ * blank policy, no second implementation to drift. */
 function formValue(formData: FormData, key: string): string | undefined {
   const value = formData.get(key)
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  // '' / whitespace-only form values are absence — the optional contacts stay
-  // optional instead of failing their format validation.
-  return trimmed === '' ? undefined : trimmed
+  return typeof value === 'string' ? value : undefined
 }
 
 export async function addPersonAction(
@@ -72,13 +88,13 @@ export async function addPersonAction(
   }
 
   // 2. Validate — the shared schema is the contract; nothing persists and no
-  //    transaction opens on a refusal.
+  //    transaction opens on a refusal. The submitted status is NEVER parsed:
+  //    intake is the schema's visitor default (Story 2.7 owns status changes).
   const parsed = personSchema.safeParse({
     firstName: formValue(formData, 'firstName'),
     lastName: formValue(formData, 'lastName'),
     email: formValue(formData, 'email'),
     phone: formValue(formData, 'phone'),
-    status: formValue(formData, 'status'),
   })
   if (!parsed.success) {
     const fieldErrors: PersonFieldErrors = {}
@@ -112,29 +128,37 @@ export async function addPersonAction(
   //    absent (the hidden form field travels '1' from the interstitial's
   //    "Save anyway"); the match is exact equality on canonical contacts
   //    against the current Assembly's records — a warn, never a block.
-  const acknowledged = formData.get('acknowledge') === '1'
-  if (!acknowledged) {
-    const matches = await findDuplicates(context, { email: input.email, phone: input.phone })
-    if (matches.length > 0) {
-      return err({ code: 'CONFLICT_DUPLICATE', message: duplicateMatchMessage(matches) })
-    }
-  }
-
   // 5. Persist through the factory's mutate(): domain insert + `person.create`
   //    audit row (actor = the Staff User id) in ONE transaction; canonical
   //    contacts stored; joinedAt = utcIso() (status defaults to visitor via
   //    the schema). The people indexes are ensured once per client before the
   //    write — DDL never sits inside a transaction.
-  await ensurePeopleIndexesOnce()
-  const repository = peopleRepository()
-  const id = await repository.insert(context, actor, 'person.create', {
-    firstName: input.firstName,
-    lastName: input.lastName,
-    email: input.email === undefined ? undefined : canonicalEmail(input.email),
-    phone: input.phone === undefined ? undefined : canonicalPhone(input.phone),
-    status: input.status,
-    joinedAt: utcIso(),
-  })
+  //    BOTH steps' directory-DB awaits are guarded below: a MongoDB failure is
+  //    a named non-field refusal, never a rejected action.
+  const acknowledged = formData.get('acknowledge') === '1'
+  let id: string
+  try {
+    if (!acknowledged) {
+      const matches = await findDuplicates(context, { email: input.email, phone: input.phone })
+      if (matches.length > 0) {
+        return err({ code: 'CONFLICT_DUPLICATE', message: duplicateMatchMessage(matches) })
+      }
+    }
+    await ensurePeopleIndexesOnce()
+    const repository = peopleRepository()
+    id = await repository.insert(context, actor, 'person.create', {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      email: input.email === undefined ? undefined : canonicalEmail(input.email),
+      phone: input.phone === undefined ? undefined : canonicalPhone(input.phone),
+      status: input.status,
+      joinedAt: utcIso(),
+    })
+  } catch {
+    return err({ server: ADD_PERSON_DB_REFUSAL })
+  }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
   revalidatePath('/people')
   return ok({ id })
 }

@@ -78,6 +78,54 @@ function FieldError({ id, message }: { id: string; message: string }) {
   )
 }
 
+/** The overlay's input fields — the per-input error channel. A refused-result
+ * key OUTSIDE this list is a form-level refusal (session, assembly, server):
+ * named, honest, never tied to a nonexistent input. */
+const INPUT_FIELD_KEYS: readonly string[] = ['firstName', 'lastName', 'email', 'phone']
+
+export interface AddPersonFormView {
+  /** The CONFLICT_DUPLICATE message, when the action refused on a duplicate. */
+  duplicateMessage: string | null
+  /** The interstitial shows: a duplicate message present, not dismissed. */
+  confirmingDuplicate: boolean
+  /** Per-input field errors (the overlay's aria-invalid channel). */
+  fieldErrors: Record<string, string>
+  /** Non-input refusals — the form-level alert's copy. */
+  formLevelMessages: string[]
+}
+
+/**
+ * The ActionResult→view derivation, extracted PURE (the repo's pure-helper
+ * pattern: personSubline, directoryRangeText) so the overlay's reaction to
+ * every result shape is pinned DB-free:
+ *   - a CONFLICT_DUPLICATE answer → the interstitial (until "Edit details"
+ *     dismisses the CURRENT answer — a fresh submission re-arms it);
+ *   - FieldErrors on input fields → the per-input channel;
+ *   - non-field keys (session/assembly/server) → one form-level alert;
+ *   - no state yet → nothing shown.
+ */
+export function deriveAddPersonView(
+  state: AddPersonResult | null,
+  duplicateDismissed: boolean,
+): AddPersonFormView {
+  const failure = state !== null && !state.ok ? state.error : null
+  const duplicateMessage =
+    failure !== null && 'code' in failure && failure.code === 'CONFLICT_DUPLICATE'
+      ? failure.message
+      : null
+  const fieldErrors: Record<string, string> =
+    failure !== null && !('code' in failure) ? failure : {}
+  const formLevelMessages = Object.entries(fieldErrors)
+    .filter(([field]) => !INPUT_FIELD_KEYS.includes(field))
+    .map(([, message]) => message)
+  return {
+    duplicateMessage,
+    confirmingDuplicate: duplicateMessage !== null && !duplicateDismissed,
+    fieldErrors,
+    formLevelMessages,
+  }
+}
+
 /** The overlay body: open, wired to addPersonAction, two steps. */
 export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
   const initialState: AddPersonResult | null = null
@@ -85,23 +133,11 @@ export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
   // "Edit details" dismisses the CURRENT duplicate interstitial; the flag is
   // re-armed on every fresh submission — in the event handler below, never in
   // an effect (react-hooks/set-state-in-effect). The step itself is DERIVED
-  // from the action result: a CONFLICT_DUPLICATE answer shows the interstitial
-  // until dismissed, so no state sync is needed.
+  // from the action result by the pure helper above, so no state sync is
+  // needed.
   const [duplicateDismissed, setDuplicateDismissed] = useState(false)
-
-  const failure = state !== null && !state.ok ? state.error : null
-  const duplicateMessage =
-    failure !== null && 'code' in failure && failure.code === 'CONFLICT_DUPLICATE'
-      ? failure.message
-      : null
-  const confirmingDuplicate = duplicateMessage !== null && !duplicateDismissed
-  const fieldErrors: Record<string, string> =
-    failure !== null && !('code' in failure) ? failure : {}
-  // Refusals that are not input fields (session, assembly) surface as one
-  // form-level alert — named, honest, never tied to a nonexistent input.
-  const formLevelMessages = Object.entries(fieldErrors)
-    .filter(([field]) => !['firstName', 'lastName', 'email', 'phone', 'status'].includes(field))
-    .map(([, message]) => message)
+  const { duplicateMessage, confirmingDuplicate, fieldErrors, formLevelMessages } =
+    deriveAddPersonView(state, duplicateDismissed)
 
   useEffect(() => {
     // Success closes the overlay (the primitive contract's CTA close — the

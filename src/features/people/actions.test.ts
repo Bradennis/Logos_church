@@ -79,7 +79,10 @@ vi.mock('next/cache', () => ({ revalidatePath: holder.revalidatePath }))
 const { addPersonAction } = await import('./actions')
 const { ADD_PERSON_SESSION_REFUSAL } = await import('./schemas')
 
-function fakeWorld(seeds: StoredPerson[] = []): FakeWorld {
+function fakeWorld(
+  seeds: StoredPerson[] = [],
+  knobs: { createIndexesError?: Error } = {},
+): FakeWorld {
   const people: StoredPerson[] = seeds.map((seed) => ({
     _id: seed._id ?? new ObjectId(),
     assemblyId: new ObjectId(ASSEMBLY_HEX),
@@ -120,6 +123,11 @@ function fakeWorld(seeds: StoredPerson[] = []): FakeWorld {
         return {
           createIndexes: async (specs: unknown) => {
             indexSpecs.push({ collection: name, specs })
+            // The ensure-failure knob (the audit.test.ts fakeMongo precedent):
+            // the attempt is recorded, then the DDL refuses.
+            if (knobs.createIndexesError !== undefined) {
+              throw knobs.createIndexesError
+            }
           },
           insertOne: async (doc: StoredPerson, options: { session?: unknown }) => {
             writeSessions.push(options.session)
@@ -295,10 +303,13 @@ describe('matrix row "Happy save" — persists through mutate(), audited, revali
     expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
   })
 
-  it('a form-supplied status rides the schema (later stories\' surface)', async () => {
+  it('a crafted status POST is ignored — intake is ALWAYS the schema\'s visitor default', async () => {
+    // The form never submits a status: a crafted POST cannot mint member/
+    // inactive past the frozen visitor-default intake (Story 2.7 owns status
+    // changes). The action does not parse the field at all.
     const result = await addPersonAction(null, formWith({ ...VALID, status: 'member' }))
     expect(result.ok).toBe(true)
-    expect(holder.world!.people[0]!.status).toBe('member')
+    expect(holder.world!.people[0]!.status).toBe('visitor')
   })
 })
 
@@ -384,5 +395,28 @@ describe('matrix row "Assembly unseeded" — named refusal carrying the seed com
     expect(result.error.assembly).toContain('pnpm seed:assembly')
     expect(holder.world!.people).toHaveLength(0)
     expect(holder.world!.auditRows).toHaveLength(0)
+  })
+})
+
+describe('the directory DB refuses — a named non-field refusal, never a rejected action', () => {
+  it('a DB failure at the duplicate/persist steps resolves with err({ server }) — nothing persisted, no revalidate', async () => {
+    holder.world = fakeWorld([], {
+      createIndexesError: new Error('connection refused'),
+    })
+    const result = await addPersonAction(null, formWith(VALID))
+    // The frozen ActionResult contract: the promise RESOLVES with a refusal —
+    // useActionState gets an update and the form is never lost to the root
+    // error boundary. A rejection here is the exact regression this pins.
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    expect(result.error.server).toBeTruthy()
+    // Nothing persisted, nothing audited, no revalidation — the refusal is
+    // honest about the directory's state.
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
   })
 })
