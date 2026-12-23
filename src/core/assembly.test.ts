@@ -6,7 +6,7 @@
 // (1.1's frozen dead-URI build posture). Codes are unique per scenario: the
 // resolver's context cache is module-global and keyed by code.
 import { spawnSync } from 'node:child_process'
-import { ObjectId, type Collection, type MongoClient } from 'mongodb'
+import { ObjectId, type ClientSession, type Collection, type MongoClient } from 'mongodb'
 import { describe, expect, it } from 'vitest'
 import {
   ASSEMBLIES_COLLECTION,
@@ -59,7 +59,11 @@ function fakeClient(documents: readonly AssemblyDocument[]) {
 }
 
 /** Fake Collection for insertAssembly: findOne serves `documents`; insertOne
- * records the insert — or throws `insertError` (the E11000 seam). */
+ * records the insert — or throws `insertError` (the E11000 seam). Both arms
+ * record the options argument they received, so the Story 1.6 session
+ * passthrough (the seed's transaction contract) is pinned: every driver call
+ * must carry the caller's `{ session }`, or the seed's write would silently
+ * autocommit outside mutate()'s transaction. */
 function fakeInsertCollection(options: {
   documents?: AssemblyDocument[]
   insertError?: unknown
@@ -67,19 +71,23 @@ function fakeInsertCollection(options: {
   const documents = options.documents ?? []
   const inserted: AssemblyDocument[] = []
   const findOneCodes: string[] = []
+  const findOneOptions: unknown[] = []
+  const insertOptions: unknown[] = []
   const collection = {
-    findOne: async (filter: { code: string }) => {
+    findOne: async (filter: { code: string }, findOneOpts?: unknown) => {
       findOneCodes.push(filter.code)
+      findOneOptions.push(findOneOpts)
       return documents.find((document) => document.code === filter.code) ?? null
     },
-    insertOne: async (document: AssemblyDocument) => {
+    insertOne: async (document: AssemblyDocument, insertOpts?: unknown) => {
+      insertOptions.push(insertOpts)
       if (options.insertError !== undefined) throw options.insertError
       inserted.push(document)
       documents.push(document)
       return { acknowledged: true }
     },
   } as unknown as Collection<AssemblyDocument>
-  return { collection, inserted, findOneCodes }
+  return { collection, inserted, findOneCodes, findOneOptions, insertOptions }
 }
 
 describe('assembly model — level enum and code format (spec 1.8 Boundaries)', () => {
@@ -511,6 +519,63 @@ describe('insertAssembly — the seed write surface (DB-free, fake collection)',
     await expect(
       insertAssembly(collection, { code: 'BOOM-001', name: 'Boom', level: 'assembly' }),
     ).rejects.toThrowError('write concern failure')
+  })
+
+  it('a passed session rides EVERY driver call — parent lookup, insert, E11000 re-read', async () => {
+    // The seed's transaction contract (Story 1.6): insertAssembly's reads and
+    // write all carry the caller's session, so the domain insert and its
+    // audit row commit together inside mutate(). Dropping { session } from
+    // any call would silently autocommit outside the transaction — this pin
+    // fails (reviewer-verified mutation). Same fake-session seam pattern
+    // audit.test.ts uses for its session-equality pin.
+    const session = { startTransaction: () => undefined } as unknown as ClientSession
+    const parent: AssemblyDocument = {
+      _id: oid(0xd0),
+      code: 'PARENT-SESSION',
+      name: 'Parent',
+      level: 'assembly',
+      parentId: null,
+    }
+    const world = fakeInsertCollection({ documents: [parent] })
+    const result = await insertAssembly(
+      world.collection,
+      { code: 'CHILD-SESSION', name: 'Child', level: 'assembly', parentCode: 'PARENT-SESSION' },
+      { session },
+    )
+    expect(result.status).toBe('created')
+    // The parent-lookup findOne and the insertOne both carried the session —
+    // shape AND identity (the same session object mutate() handed the CLI).
+    expect(world.findOneOptions).toEqual([{ session }])
+    expect((world.findOneOptions[0] as { session: ClientSession }).session).toBe(session)
+    expect(world.insertOptions).toEqual([{ session }])
+    expect((world.insertOptions[0] as { session: ClientSession }).session).toBe(session)
+
+    // …and so does the E11000 re-read findOne (the already-seeded arm): the
+    // duplicate insert throws, the re-read runs ON THE SESSION, and the
+    // existing document is reported.
+    const existing: AssemblyDocument = {
+      _id: oid(0xd1),
+      code: 'DUPE-SESSION',
+      name: 'Existing',
+      level: 'assembly',
+      parentId: null,
+    }
+    const dupeWorld = fakeInsertCollection({
+      documents: [existing],
+      insertError: { code: 11000, errmsg: 'E11000 duplicate key error' },
+    })
+    const dupeResult = await insertAssembly(
+      dupeWorld.collection,
+      { code: 'DUPE-SESSION', name: 'Dup', level: 'assembly' },
+      { session },
+    )
+    expect(dupeResult.status).toBe('already-seeded')
+    expect(dupeResult.assembly.name).toBe('Existing')
+    // One findOne (no parentCode): the E11000 re-read, on the session.
+    expect(dupeWorld.findOneOptions).toEqual([{ session }])
+    expect((dupeWorld.findOneOptions[0] as { session: ClientSession }).session).toBe(session)
+    expect(dupeWorld.insertOptions).toEqual([{ session }])
+    expect((dupeWorld.insertOptions[0] as { session: ClientSession }).session).toBe(session)
   })
 
   it('refuses a malformed code before touching the collection', async () => {

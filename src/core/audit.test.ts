@@ -354,6 +354,61 @@ describe('audit row shape — matrix row "Row exactness" + the epics pin', () =>
     expect(world.events).not.toContain('auditInsert')
     expect(world.events).toContain('abortTransaction')
   })
+
+  it('an explicit null assemblyId stamp WINS — resolution is uniform !== undefined', async () => {
+    // The old `??` resolution silently dropped an explicit null stamp and
+    // kept the payload's assemblyId; the review pinned the uniform rule: a
+    // stamped field wins iff !== undefined, null included.
+    const world = fakeMongo()
+    await mutate(
+      {
+        actor: 'system:bootstrap',
+        action: 'user.create',
+        entity: { collection: 'users', assemblyId: ASSEMBLY_HEX },
+        before: null,
+        after: { email: 'ama@logo.church' },
+      },
+      async (tx) => {
+        tx.stamp({ entity: { assemblyId: null } })
+      },
+      { client: world.client },
+    )
+    // The null stamp produced a null-assemblyId row (the app-level infra
+    // shape) — re-validated as legal, never discarded.
+    expect(world.auditRows[0]!.entity.assemblyId).toBeNull()
+  })
+
+  it('a stamped collection that differs from the payload is refused — AuditError, abort', async () => {
+    // tx.collection is bound to the payload's collection, so a row describing
+    // a DIFFERENT collection could never be honest — the stamp is refused.
+    const world = fakeMongo()
+    await expect(
+      mutate(
+        VALID_PAYLOAD,
+        async (tx) => {
+          tx.stamp({ entity: { collection: 'otherCollection' } })
+          await tx.collection.insertOne({})
+        },
+        { client: world.client },
+      ),
+    ).rejects.toThrowError(AuditError)
+    expect(world.events).toContain('abortTransaction')
+    expect(world.events).not.toContain('commitTransaction')
+    expect(world.auditRows).toHaveLength(0)
+  })
+
+  it('an EQUAL collection stamp passes — the row carries it, still seven fields', async () => {
+    const world = fakeMongo()
+    await mutate(
+      VALID_PAYLOAD,
+      async (tx) => {
+        tx.stamp({ entity: { collection: 'assemblies' } })
+      },
+      { client: world.client },
+    )
+    expect(world.auditRows[0]!.entity.collection).toBe('assemblies')
+    expect(Object.keys(world.auditRows[0]!).sort()).toHaveLength(7)
+  })
 })
 
 describe('actor guards — matrix row "Actor shape"', () => {
@@ -374,7 +429,11 @@ describe('actor guards — matrix row "Actor shape"', () => {
     ' system:bootstrap', // padded
     'system:bootstrap ', // padded
     'system:other', // undeclared system shape
-    'has\nnewline', // control character
+    'System:bootstrap', // case variant — the prefix branch is case-INsensitive,
+    'SYSTEM:migration:run-1', // so a cased near-miss is refused, never
+    'SyStEm:bootstrap', // silently reinterpreted as a Staff id
+    'has\nnewline', // C0 control character
+    'has\u0085NEL', // C1 control character (U+0085) — the class covers C1 too
     null,
     42,
     {},
@@ -640,5 +699,38 @@ describe('session hygiene', () => {
       }, { client: failWorld.client }),
     ).rejects.toThrowError('boom')
     expect(failWorld.events[failWorld.events.length - 1]).toBe('endSession')
+  })
+
+  it('a failing commit re-throws the commit error and attempts abort best-effort', async () => {
+    // The docstring's "any throw (the run's, the audit insert's, the
+    // commit's)" — the commit arm, pinned: the original (commit) error
+    // re-throws, the abort is attempted (it cannot un-apply an ambiguous
+    // commit — the docstring's caveat), and the session still ends.
+    const world = fakeMongo()
+    const commitError = new Error('commit rejected by the server')
+    ;(world.session as unknown as { commitTransaction: () => Promise<void> }).commitTransaction =
+      async () => {
+        world.events.push('commitTransaction')
+        throw commitError
+      }
+    await expect(
+      mutate(
+        VALID_PAYLOAD,
+        async (tx) => {
+          await tx.collection.insertOne({})
+        },
+        { client: world.client },
+      ),
+    ).rejects.toBe(commitError)
+    expect(world.events).toEqual([
+      'createIndexes',
+      'startSession',
+      'startTransaction',
+      'domainInsert:assemblies',
+      'auditInsert',
+      'commitTransaction',
+      'abortTransaction',
+      'endSession',
+    ])
   })
 })

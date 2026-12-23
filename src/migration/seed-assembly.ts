@@ -30,6 +30,20 @@ export const USAGE =
 // Fail fast on an unreachable DB instead of the driver's 30s default.
 const CONNECT_TIMEOUT_MS = 8000
 
+/**
+ * The lost-seed-race failure (Story 1.6): the probe passed, but the unique
+ * code index refused the insert INSIDE the seed transaction — another seed
+ * won the race. Named per the repo's every-throw-is-a-named-XError doctrine
+ * (mirroring AssemblyError/AuditError); not exported — the CLI's catch names
+ * it by message, and nothing outside this module constructs it.
+ */
+class SeedRaceError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SeedRaceError'
+  }
+}
+
 // Flags are kebab-case on the command line; the Zod schema uses camelCase.
 // The mappings are declared once so the parser and the error naming agree.
 const FIELD_BY_FLAG: Record<string, 'name' | 'code' | 'parentCode'> = {
@@ -207,7 +221,9 @@ export async function runSeedAssemblyCli(argv: string[], io: CliIo = consoleIo):
       io.log(`Assembly already seeded: ${existing.name}`)
       io.log(`  code: ${existing.code}`)
       io.log(`  level: ${existing.level}`)
-      io.log('  The unique code index refused the duplicate — nothing was created.')
+      io.log(
+        '  An Assembly with this code already exists — nothing was created (probe short-circuit; no transaction opened).',
+      )
       return 0
     }
 
@@ -233,7 +249,7 @@ export async function runSeedAssemblyCli(argv: string[], io: CliIo = consoleIo):
           { session: tx.session },
         )
         if (inserted.status !== 'created') {
-          throw new Error(
+          throw new SeedRaceError(
             `the unique code index refused "${code}" inside the seed transaction — another seed won the race; nothing was committed. Re-run to report the existing Assembly.`,
           )
         }

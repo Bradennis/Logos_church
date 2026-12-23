@@ -32,7 +32,7 @@ import type {
   UpdateResult,
   WithId,
 } from 'mongodb'
-import { getDb, getMongoClient } from './db.ts'
+import { OBJECT_ID_PATTERN, getDb, getMongoClient } from './db.ts'
 import { utcIso } from './time.ts'
 
 // ── Errors ─────────────────────────────────────────────────────────────────
@@ -74,10 +74,18 @@ export type SystemActor = typeof SYSTEM_BOOTSTRAP_ACTOR | `system:migration:${st
  */
 export type Actor = string
 
-/** 24-hex ObjectId string (AD-13's boundary shape) — assemblyId/docId. */
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/
+// The 24-hex ObjectId pattern (AD-13's boundary shape — assemblyId/docId)
+// lives in core/db as OBJECT_ID_PATTERN, the single source of truth: db.ts's
+// own parse and this module's entity guard both test against it, so the two
+// can never diverge. audit.ts imports the lower module — no cycle.
 
-const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001F\u007F]/
+/**
+ * C0 (U+0000–U+001F), DEL and C1 (U+007F–U+009F) controls — an actor or
+ * action carrying any of them is corrupted or smuggled and is refused. The
+ * C1 block counts: \u0085 (NEL) and friends are controls too, and a
+ * C0-only class would let them ride.
+ */
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001F\u007F-\u009F]/
 
 /** True exactly for the two declared system-actor shapes. */
 export function isSystemActor(actor: string): actor is SystemActor {
@@ -95,7 +103,12 @@ export function isActor(actor: unknown): actor is Actor {
   // was assembled by hand or corrupted; refuse rather than guess.
   if (actor.trim() !== actor) return false
   if (CONTROL_CHARACTER_PATTERN.test(actor)) return false
-  if (actor.startsWith('system:')) return isSystemActor(actor)
+  // The system-prefix branch is detected CASE-INSENSITIVELY: 'System:' or
+  // 'SYSTEM:' must satisfy isSystemActor or be refused, never silently ride
+  // through as a Staff id (the matrix's "malformed system actors refused").
+  // A hex Staff id can never match /^system:/i ('s' is not a hex digit), so
+  // no legitimate id is affected.
+  if (/^system:/i.test(actor)) return isSystemActor(actor)
   return true
 }
 
@@ -187,8 +200,14 @@ export interface MutateCollection {
 /**
  * Facts a run callback discovered inside the transaction. The committed row
  * merges them over the payload (re-validated) before the audit insert —
- * still exactly seven fields. `entity` merges key-by-key, so a callback may
- * stamp the Assembly scope and the document id in separate calls.
+ * still exactly seven fields. Resolution is uniform: a stamped entity field
+ * wins iff it is `!== undefined`, so an explicit `assemblyId: null` stamp
+ * produces a null-assemblyId row (app-level infra shape) rather than being
+ * dropped. `entity` merges key-by-key, so a callback may stamp the Assembly
+ * scope and the document id in separate calls. `collection` may be stamped
+ * only with the payload's OWN collection — `tx.collection` is bound to it, so
+ * a differing stamp is refused with an AuditError at row-build (the abort
+ * rolls the transaction back).
  */
 export interface MutateStamp {
   entity?: Partial<AuditEntity>
@@ -389,12 +408,27 @@ function validateRecord(field: string, value: unknown): void {
 // ── mutate() ───────────────────────────────────────────────────────────────
 
 function buildAuditRow(payload: MutatePayload, stamps: MutateStamp): AuditRow {
-  const assemblyId = stamps.entity?.assemblyId ?? payload.entity.assemblyId
+  // Uniform stamp resolution: a stamped entity field wins IFF it is
+  // !== undefined — assemblyId included, so an explicit null stamp produces
+  // a null-assemblyId row (re-validated below) instead of being silently
+  // dropped by `??`. The collection is the one field that cannot follow a
+  // stamp: tx.collection is bound to the payload's collection, so a row
+  // describing a DIFFERENT collection could never be honest — a differing
+  // stamp is refused (equal or absent passes).
+  const stampedCollection = stamps.entity?.collection
+  if (stampedCollection !== undefined && stampedCollection !== payload.entity.collection) {
+    throw new AuditError(
+      `audit stamp collection ${describe(stampedCollection)} does not match the payload collection ${describe(payload.entity.collection)} — tx.collection is bound to the payload's collection, so the row can never honestly follow a different stamp.`,
+    )
+  }
+  const collection = stampedCollection ?? payload.entity.collection
+  const assemblyId =
+    stamps.entity?.assemblyId !== undefined
+      ? stamps.entity.assemblyId
+      : payload.entity.assemblyId
   const docId = stamps.entity?.docId !== undefined ? stamps.entity.docId : payload.entity.docId
   const entity: AuditEntity =
-    docId === undefined
-      ? { collection: payload.entity.collection, assemblyId }
-      : { collection: payload.entity.collection, assemblyId, docId }
+    docId === undefined ? { collection, assemblyId } : { collection, assemblyId, docId }
   // Stamped facts re-validate: a bad stamp aborts the transaction like any
   // other failure — a malformed row never commits.
   validateEntity(entity)
@@ -419,6 +453,13 @@ function buildAuditRow(payload: MutatePayload, stamps: MutateStamp): AuditRow {
  * abort both. Any throw (the run's, the audit insert's, the commit's) rolls
  * the whole thing back and re-throws the ORIGINAL error; `mutate()` never
  * half-commits and never swallows.
+ *
+ * The commit arm's honest caveat: a commit that FAILS AFTER THE SERVER
+ * APPLIED IT cannot be uncommitted — the ambiguous-commit window is real,
+ * and the best-effort abort cannot close it. That is exactly why retry
+ * idempotency comes from unique indexes only, never from client-supplied
+ * keys (below): a retried write after an ambiguous commit is refused by the
+ * index, not duplicated.
  *
  * Ordering, pinned by test: payload validation (before anything exists) →
  * lazy index ensure (outside the transaction — DDL is illegal inside one) →

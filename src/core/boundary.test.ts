@@ -4,9 +4,11 @@
 // feature/app/migration files; the sanctioned core files (db.ts, assembly.ts)
 // and test files pass; type-only imports — `import type` and all-type-
 // specifier forms — pass everywhere, because they are erased; a mixed import
-// still fails (its value half IS a runtime import); and the dynamic form
-// (`import('mongodb')`) fails too — a bypass has to be structurally
-// impossible, not a discipline.
+// still fails (its value half IS a runtime import); and every runtime form
+// lint can see fails — literal dynamic imports, require() calls, SUBPATH
+// imports, and even non-literal dynamic imports (computed specifiers cannot
+// be statically checked, so they are refused) — a bypass has to be
+// structurally impossible, not a discipline.
 import { ESLint } from 'eslint'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -123,5 +125,84 @@ describe('driver-import ban — the sanctioned surface passes', () => {
       ].join('\n'),
     )
     expect(ruleIds).toEqual([])
+  })
+})
+
+// The review-round widening: the ban covers every runtime form lint can see.
+// Bare-name imports stay in the no-restricted-imports paths rule (which
+// carries the sanctioned-file ignores and allowTypeImports), so these probes
+// pin the syntax-side selectors: require() calls, subpath imports, and
+// non-literal dynamic imports.
+describe('driver-import ban — the widened syntax selectors', () => {
+  it("require('mongodb') errors", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/require-probe.ts',
+      "const { MongoClient } = require('mongodb')\nexport const c = MongoClient\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it("require('mongoose') errors", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/require-mongoose-probe.ts',
+      "const m = require('mongoose')\nexport const x = m\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it("a require() of some other package does NOT error (the regex is driver-scoped)", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/require-other-probe.ts',
+      "const { readFileSync } = require('node:fs')\nexport const r = readFileSync\n",
+    )
+    expect(ruleIds).not.toContain('no-restricted-syntax')
+  })
+
+  it("a subpath import ('mongodb/…') errors", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/subpath-probe.ts',
+      "import * as driver from 'mongodb/bson'\nexport const d = driver\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it("a subpath mongoose import ('mongoose/…') errors", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/subpath-mongoose-probe.ts',
+      "import * as m from 'mongoose/types'\nexport const x = m\n",
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it('a type-only SUBPATH import passes — erased, same as bare type imports', async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/subpath-type-probe.ts',
+      "import type { Collection } from 'mongodb/bson'\nexport type C = Collection\n",
+    )
+    expect(ruleIds).not.toContain('no-restricted-syntax')
+  })
+
+  it('a non-literal dynamic import errors — computed specifiers cannot be checked', async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/computed-dynamic-probe.ts',
+      'export const load = (specifier: string) => import(specifier)\n',
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it('a dynamic driver import under src/core errors too — the syntax ban has no core carve-out', async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/core/dynamic-probe.ts',
+      'export const load = () => import(\'mongodb\')\n',
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
+  })
+
+  it("a dynamic mongoose import errors — the literal selectors cover both drivers", async () => {
+    const ruleIds = await ruleIdsFor(
+      'src/features/people/dynamic-mongoose-probe.ts',
+      'export const load = () => import(\'mongoose\')\n',
+    )
+    expect(ruleIds).toContain('no-restricted-syntax')
   })
 })

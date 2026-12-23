@@ -53,7 +53,14 @@ export function getDb(): Db {
 // core/db, core/assembly and test files — so core/repositories.ts (and any
 // later core module that mints or parses ids) comes through here instead of
 // importing the driver itself. Type-only driver imports are erased and stay
-// allowed anywhere; these two functions are the runtime counterpart.
+// allowed anywhere; these helpers are the runtime counterpart.
+
+/**
+ * AD-13's boundary shape: a 24-hex ObjectId string. THE single source of
+ * truth — db.ts's own parse (`objectIdFromHexString`) and audit.ts's entity
+ * guard both test against this pattern, so the two can never diverge.
+ */
+export const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/
 
 /** A fresh ObjectId — the domain documents' `_id` generator. */
 export function newObjectId(): ObjectId {
@@ -67,6 +74,16 @@ export function newObjectId(): ObjectId {
  * raise their named `RepositoryError`).
  */
 export function objectIdFromHexString(hex: string): ObjectId | null {
-  if (typeof hex !== 'string' || !/^[0-9a-fA-F]{24}$/.test(hex)) return null
+  if (typeof hex !== 'string' || !OBJECT_ID_PATTERN.test(hex)) return null
   return ObjectId.createFromHexString(hex)
+}
+
+/**
+ * True exactly for driver ObjectId instances — the id detector for
+ * repositories' deep audit-snapshot walk (AD-13: no ObjectId ever rides raw
+ * into a row). The instanceof check lives here because only this module may
+ * import the driver at runtime.
+ */
+export function isObjectId(value: unknown): value is ObjectId {
+  return value instanceof ObjectId
 }

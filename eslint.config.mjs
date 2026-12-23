@@ -74,17 +74,47 @@ const LOCALE_MONEY_BAN = [
 // stringification boundary, shipped and reviewed in 1.8), and test files.
 // The rule pins today's surface, not an ideal (spec 1.6 Design Notes): the
 // static-import ban below (`no-restricted-imports`, allowTypeImports) plus
-// the dynamic-import selectors here — `import('mongodb')` is a runtime import
+// the runtime-import selectors here — `import('mongodb')` is a runtime import
 // too, and a bypass has to be structurally impossible, not a discipline.
 // Type-only imports are erased and allowed anywhere (the rule skips
 // `import type` and all-type-specifier imports; a mixed import still fires —
 // its value half IS a runtime import). core/repositories.ts and every later
 // core module come through core/db's ObjectId surface instead.
+//
+// The syntax ban covers every static form lint can see: literal dynamic
+// imports, `require('mongodb'|'mongoose'|…/…)` calls, SUBPATH imports
+// (`mongodb/…` — bare names stay in the no-restricted-imports paths rule,
+// which carries the db.ts/assembly.ts ignores and allowTypeImports, so a
+// bare-name syntax selector would false-positive on the sanctioned files),
+// and NON-LITERAL dynamic imports (`import(variable)`) — a computed specifier
+// cannot be statically checked, so it is refused outright (the orchestrator
+// verified zero exist in src/, app/ and e2e/). createRequire/eval remain
+// beyond lint's reach: the ban is MAXIMAL, not absolute — the sanctioned-
+// files ignores and the type-only erasure are the only carve-outs by design.
 const DRIVER_MESSAGE =
   'Runtime mongodb/mongoose imports are confined to src/core/db.ts, src/core/assembly.ts and test files (AD-4, Story 1.6) — reach Mongo through core/db (getMongoClient/getDb) or core/db\'s ObjectId surface; type-only imports are allowed anywhere.'
+const DRIVER_DYNAMIC_MESSAGE =
+  'Dynamic imports with computed specifiers cannot be statically checked, so the mongodb/mongoose ban refuses them outright (AD-4, Story 1.6) — import the driver through a literal specifier or, better, through core/db\'s sanctioned surface. (createRequire/eval remain beyond lint\'s reach: the ban is maximal, not absolute.)'
 const DRIVER_SYNTAX_BAN = [
   { selector: 'ImportExpression[source.value="mongodb"]', message: DRIVER_MESSAGE },
   { selector: 'ImportExpression[source.value="mongoose"]', message: DRIVER_MESSAGE },
+  // require('mongodb' | 'mongoose' | '<driver>/…') — the CJS form is a
+  // runtime import too.
+  {
+    selector: 'CallExpression[callee.name="require"][arguments.0.value=/^(mongodb|mongoose)(\\/|$)/]',
+    message: DRIVER_MESSAGE,
+  },
+  // Subpath imports ONLY (mongodb/…, mongoose/…): bare names stay in the
+  // no-restricted-imports paths rule — that rule carries the db.ts/
+  // assembly.ts ignores and allowTypeImports, and a bare-name syntax
+  // selector would false-positive on the sanctioned files.
+  {
+    selector: 'ImportDeclaration[importKind!="type"][source.value=/^(mongodb|mongoose)\\//]',
+    message: DRIVER_MESSAGE,
+  },
+  // Non-literal dynamic import (import(variable), import(template), …):
+  // the specifier cannot be statically checked, so it is refused.
+  { selector: 'ImportExpression[source.type!="Literal"]', message: DRIVER_DYNAMIC_MESSAGE },
 ]
 
 const config = [

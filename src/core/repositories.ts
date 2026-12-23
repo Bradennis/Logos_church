@@ -38,7 +38,7 @@ import type {
 } from 'mongodb'
 import { type AssemblyContext } from './assembly.ts'
 import { type Actor, mutate } from './audit.ts'
-import { getDb, newObjectId, objectIdFromHexString } from './db.ts'
+import { getDb, isObjectId, newObjectId, objectIdFromHexString } from './db.ts'
 
 // ── Protected collections (AD-7 + FR-9; C-10's gap fill) ───────────────────
 
@@ -180,12 +180,34 @@ function requireDocumentId(id: string): ObjectId {
 }
 
 /**
- * The audit snapshot of a stored document: ids stringified (AD-13 — the row
- * is the human record; no ObjectId ever lands in an audit snapshot).
+ * Deep id-stringification for audit snapshots (AD-13): ObjectId instances
+ * become hex at EVERY depth — nested refs, arrays of ids, the lot — so no
+ * ObjectId can ride raw into a row's before/after. Dates pass through as-is
+ * (legal BSON, not ids); everything else is structurally copied. The factory
+ * cannot import the driver at runtime (Story 1.6's ban), so the id check is
+ * core/db's additive `isObjectId`.
+ */
+function stringifyIdsDeep(value: unknown): unknown {
+  if (isObjectId(value)) return value.toHexString()
+  if (value instanceof Date) return value
+  if (Array.isArray(value)) return value.map(stringifyIdsDeep)
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = stringifyIdsDeep(entry)
+    }
+    return out
+  }
+  return value
+}
+
+/**
+ * The audit snapshot of a stored document: ids stringified at every depth
+ * (AD-13 — the row is the human record; no ObjectId ever lands in an audit
+ * snapshot).
  */
 function snapshot<TDoc extends DomainDocument>(doc: TDoc): Record<string, unknown> {
-  const { _id, assemblyId, ...rest } = doc as TDoc & Record<string, unknown>
-  return { ...rest, _id: _id.toHexString(), assemblyId: assemblyId.toHexString() }
+  return stringifyIdsDeep(doc) as Record<string, unknown>
 }
 
 /**
@@ -227,7 +249,11 @@ export function createRepository<TDoc extends DomainDocument>(
   options: RepositoryOptions = {},
 ): ScopedRepository<TDoc> | CorrectableRepository<TDoc> {
   const collectionName = name
-  const appendOnly = options.appendOnly ?? isProtectedCollection(name)
+  // The flag can only NARROW, never widen: a protected name is append-only
+  // regardless — `appendOnly: false` cannot hand a CorrectableRepository
+  // (with its live updateById) back for a collection the frozen matrix pins
+  // as append-only. (Pinned by test, both directions.)
+  const appendOnly = isProtectedCollection(name) || options.appendOnly === true
 
   const resolveCollection = (): Collection<TDoc> =>
     options.client
@@ -295,6 +321,15 @@ export function createRepository<TDoc extends DomainDocument>(
     // Factory-owned fields never ride an update — the scope is the context's,
     // permanently (a hostile changes.assemblyId is stripped; pinned).
     const safeChanges = stripFactoryFields(changes as Record<string, unknown>)
+    // A no-op update commits a no-op audit row — refuse BEFORE mutate():
+    // empty changes (or changes that were ONLY factory-owned fields, now
+    // stripped) mean there is nothing to audibly describe. `$set: {}` would
+    // otherwise ride to the driver (or an opaque driver error).
+    if (Object.keys(safeChanges).length === 0) {
+      throw new RepositoryError(
+        `updateById for id "${id}" in collection "${collectionName}" carries no changes — refusing to open a transaction for a no-op update.`,
+      )
+    }
     const idHex = objectId.toHexString()
     await mutate(
       {
@@ -305,19 +340,36 @@ export function createRepository<TDoc extends DomainDocument>(
         after: null,
       },
       async (tx) => {
-        // The before-snapshot is read INSIDE the transaction — the audit row
-        // describes the state this update actually saw. (The driver's
-        // WithId<TDoc> wrap is redundant for TDoc ⊇ WithId<Document>; cast
-        // confined to this seam — see findById.)
         const current = await tx.collection.findOne<TDoc>(filter)
         if (current === null) {
           throw new RepositoryError(
             `no document with id "${id}" in collection "${collectionName}" for this assembly — nothing was updated (a wrong-Assembly id is indistinguishable from a missing one: no cross-scope leak).`,
           )
         }
+        // The before-snapshot is taken IMMEDIATELY after the in-transaction
+        // read and BEFORE the write — the row describes the state this
+        // update actually saw, and no in-place $set (the fake store shares
+        // object identity; a driver could in principle too) can poison it.
+        // (The driver's WithId<TDoc> wrap is redundant for TDoc ⊇
+        // WithId<Document>; cast confined to this seam — see findById.)
         const before = snapshot(current as TDoc)
-        const after = { ...before, ...safeChanges }
-        await tx.collection.updateOne(filter, { $set: safeChanges } as UpdateFilter<TDoc>)
+        const res = await tx.collection.updateOne(
+          filter,
+          { $set: safeChanges } as UpdateFilter<TDoc>,
+        )
+        // The scoped read saw the document, but the scoped write matched
+        // nothing (a concurrent change raced the transaction): throw INSIDE
+        // the run so the abort rolls the transaction back — a success row
+        // for a write that changed nothing must never commit.
+        if (res.matchedCount === 0) {
+          throw new RepositoryError(
+            `updateById for id "${id}" in collection "${collectionName}" matched no document inside the transaction — nothing was updated (the transaction aborted; no audit row committed).`,
+          )
+        }
+        // The after-merge deep-walks too: caller-supplied changes may carry
+        // ObjectIds (a nested ref being re-pointed, say) — AD-13 at every
+        // depth, same as snapshot(). Dates ride as-is.
+        const after = stringifyIdsDeep({ ...before, ...safeChanges }) as Record<string, unknown>
         tx.stamp({ before, after })
       },
       { client: options.client },

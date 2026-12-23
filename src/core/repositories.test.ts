@@ -37,6 +37,9 @@ const ctxB: AssemblyContext = {
 interface StoredDoc extends DomainDocument {
   label?: string
   amount?: number
+  /** Nested-id shape (the AssemblyDocument.parentId precedent) — the deep
+   * stringify walk's target: an ObjectId inside an object inside the doc. */
+  profile?: { owner: ObjectId; tags: ObjectId[]; joinedAt: Date }
 }
 
 interface FakeWorld {
@@ -55,8 +58,13 @@ interface FakeWorld {
  * is the "wrong-Assembly id → not found" row proven at the query level);
  * the `auditLogs` collection captures the rows mutate() commits, and every
  * write records the session option it carried.
+ *
+ * `updateMiss`: the updateOne arm answers matchedCount 0 WITHOUT applying
+ * anything even though the store holds the document — the race seam for the
+ * "scoped read saw it, scoped write matched nothing" row (a success row for
+ * a write that changed nothing must never commit).
  */
-function fakeWorld(): FakeWorld {
+function fakeWorld(worldOptions: { updateMiss?: boolean } = {}): FakeWorld {
   const stores = new Map<string, StoredDoc[]>()
   const auditRows: AuditRow[] = []
   const auditInsertOptions: unknown[] = []
@@ -118,6 +126,10 @@ function fakeWorld(): FakeWorld {
             filters.push(filter)
             updates.push({ collection: name, filter, update })
             writeSessions.push(options?.session)
+            if (worldOptions.updateMiss) {
+              // The race seam: matched nothing, applied nothing.
+              return { acknowledged: true, matchedCount: 0, modifiedCount: 0 }
+            }
             const doc = store.find((candidate) => matches(candidate, filter))
             if (doc === undefined) {
               return { acknowledged: true, matchedCount: 0, modifiedCount: 0 }
@@ -340,6 +352,24 @@ describe('matrix row "Protected surface" — append-only repos carry no destruct
     expect(Object.keys(repo).sort()).toEqual(['findById', 'insert'])
   })
 
+  it('appendOnly: false cannot WIDEN a protected collection — still no updateById (runtime pin)', () => {
+    // The flag can only narrow, never widen: 'contributions' is pinned
+    // append-only by the frozen matrix, so an explicit false must not hand
+    // back a CorrectableRepository with its live updateById. (The type
+    // overload already says ScopedRepository — this pins the runtime half of
+    // the same contract.)
+    const world = fakeWorld()
+    const repo = createRepository<StoredDoc>('contributions', {
+      client: world.client,
+      appendOnly: false,
+    })
+    expect(Object.keys(repo).sort()).toEqual(['findById', 'insert'])
+    for (const destructive of ['updateById', 'updateOne', 'deleteOne', 'remove', 'bulkWrite']) {
+      expect(destructive in repo, destructive).toBe(false)
+    }
+    expect(Object.isFrozen(repo)).toBe(true)
+  })
+
   it('the standard (non-append-only) surface adds updateById — and nothing destructive beyond it', () => {
     const world = fakeWorld()
     const repo = createRepository<StoredDoc>('people', { client: world.client })
@@ -364,5 +394,87 @@ describe('matrix row "Protected surface" — append-only repos carry no destruct
     type StandardHasUpdateById = 'updateById' extends keyof typeof standard ? true : false
     const standardHasUpdateById: StandardHasUpdateById = true
     expect(standardHasUpdateById).toBe(true)
+  })
+})
+
+// Review-round pins: updateById never commits a no-op row, and the audit
+// snapshot deep-stringifies ObjectIds at every depth (AD-13).
+describe('updateById discipline — no no-op rows, no raw ObjectIds in snapshots', () => {
+  it('empty changes refuse BEFORE mutate() — RepositoryError, no transaction, no row', async () => {
+    const world = fakeWorld()
+    const repo = createRepository<StoredDoc>('people', { client: world.client })
+    const id = await repo.insert(ctxA, 'system:bootstrap', 'person.create', { label: 'Ama' })
+    // Genuinely empty:
+    await expect(
+      repo.updateById(ctxA, 'system:bootstrap', 'person.rename', id, {}),
+    ).rejects.toThrowError(RepositoryError)
+    // Stripped to empty — only factory-owned fields:
+    await expect(
+      repo.updateById(ctxA, 'system:bootstrap', 'person.rename', id, {
+        assemblyId: ASSEMBLY_B,
+      } as unknown as { label: string }),
+    ).rejects.toThrowError(RepositoryError)
+    // Only the insert's row — a no-op update commits nothing, and no
+    // $set: {} ever rides to the driver.
+    expect(world.auditRows).toHaveLength(1)
+    expect(world.updates).toHaveLength(0)
+  })
+
+  it('a missed update (matchedCount 0) throws INSIDE the transaction — abort, no row', async () => {
+    const world = fakeWorld({ updateMiss: true })
+    const repo = createRepository<StoredDoc>('people', { client: world.client })
+    const id = await repo.insert(ctxA, 'system:bootstrap', 'person.create', { label: 'Ama' })
+    // The scoped read inside the transaction sees the document, but the
+    // scoped write matches nothing (the race seam): the RepositoryError
+    // thrown inside the run aborts — a success row for a write that changed
+    // nothing must never commit.
+    await expect(
+      repo.updateById(ctxA, 'system:bootstrap', 'person.rename', id, { label: 'X' }),
+    ).rejects.toThrowError(RepositoryError)
+    expect(world.auditRows).toHaveLength(1) // only the insert's row
+    // The document is untouched.
+    expect((await repo.findById(ctxA, id))!.label).toBe('Ama')
+  })
+
+  it('the insert snapshot deep-stringifies ObjectIds at every depth (AD-13)', async () => {
+    const world = fakeWorld()
+    const repo = createRepository<StoredDoc>('people', { client: world.client })
+    const owner = new ObjectId()
+    const tag = new ObjectId()
+    const joinedAt = new Date('2026-12-22T09:00:00.000Z')
+    const id = await repo.insert(ctxA, 'system:bootstrap', 'person.create', {
+      label: 'Ama',
+      profile: { owner, tags: [tag], joinedAt },
+    })
+    const row = world.auditRows[0]!
+    const profile = row.after!['profile'] as { owner: string; tags: string[]; joinedAt: Date }
+    // Nested ObjectId → hex at depth (the AssemblyDocument.parentId shape).
+    expect(profile.owner).toBe(owner.toHexString())
+    expect(profile.tags).toEqual([tag.toHexString()])
+    // Dates pass through as-is (legal BSON, not ids) — the same instance.
+    expect(profile.joinedAt).toBe(joinedAt)
+    // The top-level ids stringify as before.
+    expect(row.after!['_id']).toBe(id)
+    expect(row.after!['assemblyId']).toBe(ASSEMBLY_A)
+  })
+
+  it('the updateById after-merge deep-stringifies caller ObjectIds too', async () => {
+    const world = fakeWorld()
+    const repo = createRepository<StoredDoc>('people', { client: world.client })
+    const owner = new ObjectId()
+    const tag = new ObjectId()
+    const joinedAt = new Date('2026-12-22T09:00:00.000Z')
+    const id = await repo.insert(ctxA, 'system:bootstrap', 'person.create', { label: 'Ama' })
+    await repo.updateById(ctxA, 'staff-ama', 'person.repoint', id, {
+      profile: { owner, tags: [tag], joinedAt },
+    })
+    const row = world.auditRows[world.auditRows.length - 1]!
+    const profile = row.after!['profile'] as { owner: string; tags: string[]; joinedAt: Date }
+    expect(profile.owner).toBe(owner.toHexString())
+    expect(profile.tags).toEqual([tag.toHexString()])
+    expect(profile.joinedAt).toBe(joinedAt)
+    // before carries the old state, ids stringified.
+    expect(row.before).toMatchObject({ label: 'Ama' })
+    expect(row.before!['_id']).toBe(id)
   })
 })
