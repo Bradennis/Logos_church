@@ -1,0 +1,388 @@
+// Story 2.1 matrix rows against the REAL addPersonAction, DB-free per the
+// owner's standing decision: the session, the headers, revalidatePath and the
+// Assembly resolver are stub-injected (vi.mock — the features/auth precedent),
+// and the DB is a fake client (the repositories.test.ts fakeWorld shape: the
+// people store + the auditLogs capture + the transaction session), so the
+// commit/audit/force-injection guarantees are read off one world. The live
+// Atlas transaction path is the spec's operator check.
+import { ObjectId } from 'mongodb'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssemblyContext } from '@/core/assembly'
+import { AssemblyError } from '@/core/assembly'
+import { PEOPLE_INDEXES } from './repository'
+
+const ASSEMBLY_HEX = '507f1f77bcf86cd799439011'
+const STAFF_ID = '507f1f77bcf86cd799439033'
+
+const CTX: AssemblyContext = {
+  assemblyId: ASSEMBLY_HEX,
+  code: 'ACTIONS-A',
+  name: 'Assembly A',
+  level: 'assembly',
+}
+
+interface StoredPerson {
+  _id: ObjectId
+  assemblyId: ObjectId
+  firstName: string
+  lastName: string
+  email?: string
+  phone?: string
+  status: string
+  joinedAt: string
+}
+
+interface FakeWorld {
+  client: import('mongodb').MongoClient
+  people: StoredPerson[]
+  auditRows: Array<Record<string, unknown>>
+  indexSpecs: Array<{ collection: string; specs: unknown }>
+  writeSessions: unknown[]
+}
+
+const holder = vi.hoisted(() => ({
+  world: undefined as FakeWorld | undefined,
+  getSession: vi.fn(),
+  headers: vi.fn(),
+  revalidatePath: vi.fn(),
+  resolveAssemblyContext: vi.fn(),
+}))
+
+vi.mock('@/core/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/core/db')>()
+  return {
+    ...actual,
+    getMongoClient: () => {
+      if (holder.world === undefined) throw new Error('no fake world installed')
+      return holder.world.client
+    },
+    getDb: () => {
+      if (holder.world === undefined) throw new Error('no fake world installed')
+      return holder.world.client.db()
+    },
+  }
+})
+
+vi.mock('@/core/auth', () => ({
+  auth: { api: { getSession: holder.getSession } },
+  handler: vi.fn(),
+}))
+
+vi.mock('@/core/assembly', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/core/assembly')>()
+  return { ...actual, resolveAssemblyContext: holder.resolveAssemblyContext }
+})
+
+vi.mock('next/headers', () => ({ headers: holder.headers }))
+vi.mock('next/cache', () => ({ revalidatePath: holder.revalidatePath }))
+
+const { addPersonAction } = await import('./actions')
+const { ADD_PERSON_SESSION_REFUSAL } = await import('./schemas')
+
+function fakeWorld(seeds: StoredPerson[] = []): FakeWorld {
+  const people: StoredPerson[] = seeds.map((seed) => ({
+    _id: seed._id ?? new ObjectId(),
+    assemblyId: new ObjectId(ASSEMBLY_HEX),
+    firstName: seed.firstName,
+    lastName: seed.lastName,
+    email: seed.email,
+    phone: seed.phone,
+    status: seed.status,
+    joinedAt: seed.joinedAt,
+  }))
+  const auditRows: Array<Record<string, unknown>> = []
+  const indexSpecs: Array<{ collection: string; specs: unknown }> = []
+  const writeSessions: unknown[] = []
+
+  const session = {
+    startTransaction: () => undefined,
+    commitTransaction: async () => undefined,
+    abortTransaction: async () => undefined,
+    endSession: async () => undefined,
+  }
+
+  const client = {
+    startSession: () => session,
+    db: () => ({
+      collection: (name: string) => {
+        if (name === 'auditLogs') {
+          return {
+            createIndexes: async (specs: unknown) => {
+              indexSpecs.push({ collection: name, specs })
+            },
+            insertOne: async (row: Record<string, unknown>, options: { session?: unknown }) => {
+              writeSessions.push(options.session)
+              auditRows.push(row)
+              return { acknowledged: true }
+            },
+          }
+        }
+        return {
+          createIndexes: async (specs: unknown) => {
+            indexSpecs.push({ collection: name, specs })
+          },
+          insertOne: async (doc: StoredPerson, options: { session?: unknown }) => {
+            writeSessions.push(options.session)
+            people.push(doc)
+            return { acknowledged: true }
+          },
+          findOne: async () => null,
+          updateOne: async () => ({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+          findOneAndUpdate: async () => null,
+          // The duplicate lookup's cursor: exact-equality matches on the
+          // assembly scope + the canonical contact fields (queries.ts).
+          find: (filter: { assemblyId?: ObjectId; email?: string; phone?: string }) => ({
+            toArray: async () =>
+              people.filter((doc) => {
+                if (
+                  filter.assemblyId !== undefined &&
+                  !doc.assemblyId.equals(filter.assemblyId)
+                ) {
+                  return false
+                }
+                if (filter.email !== undefined && doc.email !== filter.email) return false
+                if (filter.phone !== undefined && doc.phone !== filter.phone) return false
+                return true
+              }),
+          }),
+        }
+      },
+    }),
+  } as unknown as import('mongodb').MongoClient
+
+  return { client, people, auditRows, indexSpecs, writeSessions }
+}
+
+function formWith(fields: Record<string, string>): FormData {
+  const formData = new FormData()
+  for (const [key, value] of Object.entries(fields)) formData.append(key, value)
+  return formData
+}
+
+const VALID = { firstName: 'Akosua', lastName: 'Mensah' }
+
+function seedPerson(overrides: Partial<StoredPerson> = {}): StoredPerson {
+  return {
+    _id: new ObjectId(),
+    assemblyId: new ObjectId(ASSEMBLY_HEX),
+    firstName: 'Ama',
+    lastName: 'Mensah',
+    email: 'ama@x.com',
+    phone: '233240001122',
+    status: 'member',
+    joinedAt: '2026-01-10T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  holder.world = fakeWorld()
+  holder.getSession.mockResolvedValue({ user: { id: STAFF_ID, role: 'staff' } })
+  holder.headers.mockResolvedValue(new Headers())
+  holder.resolveAssemblyContext.mockResolvedValue(CTX)
+  holder.revalidatePath.mockImplementation(() => undefined)
+})
+
+describe('matrix row "No session" — fail-closed, named refusal, no write', () => {
+  it('a missing session refuses with the named message and writes nothing', async () => {
+    holder.getSession.mockResolvedValue(null)
+    const result = await addPersonAction(null, formWith(VALID))
+    expect(result).toEqual({ ok: false, error: { session: ADD_PERSON_SESSION_REFUSAL } })
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a throwing session validation fails closed the same way', async () => {
+    holder.getSession.mockRejectedValue(new Error('db unreachable mid-session'))
+    const result = await addPersonAction(null, formWith(VALID))
+    expect(result).toEqual({ ok: false, error: { session: ADD_PERSON_SESSION_REFUSAL } })
+    expect(holder.world!.people).toHaveLength(0)
+  })
+
+  it('headerless traffic refuses before the auth call', async () => {
+    holder.headers.mockRejectedValue(new Error('no request headers'))
+    const result = await addPersonAction(null, formWith(VALID))
+    expect(result).toEqual({ ok: false, error: { session: ADD_PERSON_SESSION_REFUSAL } })
+    expect(holder.getSession).not.toHaveBeenCalled()
+    expect(holder.world!.people).toHaveLength(0)
+  })
+})
+
+describe('matrix row "Invalid input" — per-field FieldErrors, nothing persists', () => {
+  it('a missing name refuses per-field and opens no transaction', async () => {
+    const result = await addPersonAction(null, formWith({ lastName: 'Mensah' }))
+    expect(result).toEqual({
+      ok: false,
+      error: { firstName: 'First name is required.' },
+    })
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a malformed email refuses with its own field error', async () => {
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'not-an-email' }),
+    )
+    expect(result).toEqual({
+      ok: false,
+      error: { email: 'Enter a valid email address.' },
+    })
+    expect(holder.world!.people).toHaveLength(0)
+  })
+
+  it('a malformed phone refuses with its own field error', async () => {
+    const result = await addPersonAction(null, formWith({ ...VALID, phone: 'nope' }))
+    expect(result).toEqual({ ok: false, error: { phone: 'Enter a valid phone number.' } })
+    expect(holder.world!.people).toHaveLength(0)
+  })
+})
+
+describe('matrix row "Happy save" — persists through mutate(), audited, revalidated', () => {
+  it('stores the person (status visitor, joinedAt now, canonical contacts) + one person.create row', async () => {
+    const result = await addPersonAction(
+      null,
+      formWith({
+        ...VALID,
+        email: '  Akosua.M@Example.COM ',
+        phone: '+233 24 000 1122',
+      }),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.id).toMatch(/^[0-9a-f]{24}$/)
+
+    // The domain write: canonical contacts, status defaulted to visitor,
+    // joinedAt a UTC ISO instant.
+    expect(holder.world!.people).toHaveLength(1)
+    const stored = holder.world!.people[0]!
+    expect(stored.firstName).toBe('Akosua')
+    expect(stored.lastName).toBe('Mensah')
+    expect(stored.email).toBe('akosua.m@example.com')
+    expect(stored.phone).toBe('233240001122')
+    expect(stored.status).toBe('visitor')
+    expect(stored.joinedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+
+    // The audit row: same transaction, actor = the Staff User id, entity
+    // scoped, before null, after the stored snapshot with stringified ids.
+    expect(holder.world!.auditRows).toHaveLength(1)
+    const row = holder.world!.auditRows[0]!
+    expect(row['actor']).toBe(STAFF_ID)
+    expect(row['action']).toBe('person.create')
+    expect(row['entity']).toEqual({
+      collection: 'people',
+      assemblyId: ASSEMBLY_HEX,
+      docId: result.data.id,
+    })
+    expect(row['before']).toBeNull()
+    expect(row['after']).toMatchObject({ firstName: 'Akosua', status: 'visitor' })
+    const after = row['after'] as Record<string, unknown> | undefined
+    expect(after?.['_id']).toBe(result.data.id)
+    expect(after?.['assemblyId']).toBe(ASSEMBLY_HEX)
+
+    // Domain insert + audit insert rode ONE session (the transaction).
+    expect(holder.world!.writeSessions[0]).toBeDefined()
+    expect(holder.world!.writeSessions[1]).toBe(holder.world!.writeSessions[0])
+
+    // The story owns its people-index ensure (the factory ensures nothing).
+    const peopleEnsure = holder.world!.indexSpecs.find((entry) => entry.collection === 'people')
+    expect(peopleEnsure?.specs).toBe(PEOPLE_INDEXES)
+
+    // The directory revalidates so the new person shows up.
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+  })
+
+  it('a form-supplied status rides the schema (later stories\' surface)', async () => {
+    const result = await addPersonAction(null, formWith({ ...VALID, status: 'member' }))
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people[0]!.status).toBe('member')
+  })
+})
+
+describe('matrix row "Exact duplicate" — warn-not-block, acknowledge persists', () => {
+  it('an exact email match (case-insensitive) warns and writes nothing', async () => {
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'AMA@X.COM' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(true)
+    if (!('code' in result.error)) return
+    expect(result.error.code).toBe('CONFLICT_DUPLICATE')
+    expect(result.error.message).toContain('Ama Mensah')
+    expect(result.error.message).toContain('Member')
+    expect(result.error.message).toContain('ama@x.com')
+    // Nothing persisted, nothing audited — the warn step writes nothing.
+    expect(holder.world!.people).toHaveLength(1)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a phone match normalized to digits warns the same way', async () => {
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, phone: '+233 24 000 1122' }),
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error && result.error.code).toBe('CONFLICT_DUPLICATE')
+    expect(holder.world!.people).toHaveLength(1)
+  })
+
+  it('the acknowledge flag persists the person anyway (one more audited write)', async () => {
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'ama@x.com', acknowledge: '1' }),
+    )
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people).toHaveLength(2)
+    expect(holder.world!.auditRows).toHaveLength(1)
+    expect(holder.world!.auditRows[0]!['action']).toBe('person.create')
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+  })
+
+  it('an unacknowledged resubmit re-checks (the flag is absent, not "1")', async () => {
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'ama@x.com', acknowledge: '0' }),
+    )
+    expect(result.ok).toBe(false)
+    expect(holder.world!.people).toHaveLength(1)
+  })
+
+  it('a non-matching contact never warns', async () => {
+    holder.world = fakeWorld([seedPerson()])
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, email: 'other@x.com', phone: '0244000111' }),
+    )
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people).toHaveLength(2)
+  })
+})
+
+describe('matrix row "Assembly unseeded" — named refusal carrying the seed command', () => {
+  it('the resolver\'s AssemblyError becomes a named refusal, no write', async () => {
+    holder.resolveAssemblyContext.mockRejectedValue(
+      new AssemblyError(
+        'ASSEMBLY_ID "X" does not match any assembly in the "assemblies" collection — seed one with `pnpm seed:assembly --name <name> --code <CODE>` (the code must match ^[A-Z0-9-]{3,20}$), or fix ASSEMBLY_ID in .env.local.',
+      ),
+    )
+    const result = await addPersonAction(null, formWith(VALID))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect(result.error.assembly).toContain('pnpm seed:assembly')
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+  })
+})

@@ -1,0 +1,121 @@
+// Story 2.1 — the /people route: the member directory (FR-5). A SERVER
+// component inside (shell): guarded by the frozen proxy (the matcher is
+// untouched — AD-10's crawl auto-covers the new route), light theme and TopNav
+// come from the layout. Server-side pagination via ?page= (spec 2.1 Never
+// rule: no client-side pagination).
+//
+// cacheComponents (Next 16): the route prerenders a static shell while the
+// directory streams in — every runtime access of the route (searchParams, the
+// Assembly context, the directory query) lives inside PeopleDirectory, behind
+// the page's <Suspense> boundary, exactly the (shell) layout's ShellNav
+// pattern. That boundary is what keeps the dead-URI build gate green: the
+// build never resolves a context (spec 2.1 Verification), and a streamed
+// boundary is also what makes ?page= navigation non-blocking.
+//
+// Assembly-unseeded (spec 2.1 I/O matrix): resolveAssemblyContext() throws a
+// named AssemblyError whose message already carries the seed command —
+// PeopleDirectory renders it in an honest error card (no crash, no fake
+// data). Any other throw propagates (a named refusal is for the named
+// failure only).
+import { Suspense } from 'react'
+import { AssemblyError, resolveAssemblyContext } from '@/core/assembly'
+import { AddPersonModal } from '@/features/people/components/add-person-modal'
+import { DirectoryTable } from '@/features/people/components/directory-table'
+import {
+  directoryRangeText,
+  formatCount,
+  listPeoplePage,
+  parsePageParam,
+} from '@/features/people/queries'
+
+const HEADER_TITLE_CLASS = 'text-3xl font-bold text-ink-900'
+const HEADER_COUNT_CLASS = 'text-sm text-ink-600 tabular-nums'
+const HEADER_CLASS = 'flex flex-wrap items-center justify-between gap-4'
+const HEADER_LEFT_CLASS = 'flex items-baseline gap-4'
+const ERROR_CARD_CLASS = 'rounded-card border border-line bg-card p-6'
+const ERROR_TITLE_CLASS = 'text-2xl font-bold text-ink-900'
+const ERROR_BODY_CLASS = 'mt-2 text-sm text-ink-600'
+const FALLBACK_CARD_CLASS = 'rounded-card border border-line bg-card p-8 text-center'
+const FALLBACK_TEXT_CLASS = 'text-base font-semibold text-ink-600'
+
+type PeoplePageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+/**
+ * The directory data section — the route's WHOLE runtime surface (searchParams
+ * → page, Assembly context, the paginated query), inside the page's Suspense
+ * boundary: the static shell prerenders at build, this streams at request
+ * time. The header (title + count + gold CTA) and the table travel together
+ * so the count and the rows never disagree.
+ */
+export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
+  const params = await searchParams
+  const page = parsePageParam(params.page)
+
+  let context
+  try {
+    context = await resolveAssemblyContext()
+  } catch (error) {
+    if (error instanceof AssemblyError) {
+      // Honest error card: the resolver's message names the seed command.
+      return (
+        <section className={ERROR_CARD_CLASS} role="alert">
+          <h1 className={ERROR_TITLE_CLASS}>People</h1>
+          <p className={ERROR_BODY_CLASS}>{error.message}</p>
+        </section>
+      )
+    }
+    throw error
+  }
+
+  const view = await listPeoplePage(context, { page })
+
+  return (
+    <>
+      <header className={HEADER_CLASS}>
+        <div className={HEADER_LEFT_CLASS}>
+          <h1 className={HEADER_TITLE_CLASS}>People</h1>
+          {/* The handoff's count ("2,384") through the pure thousands-separator
+              helper — locale formatting is lint-banned repo-wide. */}
+          <span className={HEADER_COUNT_CLASS}>{formatCount(view.total)}</span>
+        </div>
+        {/* The gold "+ Add Person" CTA mounts the shared UX-DR6 modal. */}
+        <AddPersonModal />
+      </header>
+      <DirectoryTable
+        rows={view.rows}
+        total={view.total}
+        page={view.page}
+        pageCount={view.pageCount}
+        rangeText={directoryRangeText(view)}
+      />
+    </>
+  )
+}
+
+/**
+ * The static shell's fallback — a token-consistent skeleton the boundary
+ * streams into (cacheComponents validates a non-empty static shell; this is
+ * it). Replaced wholesale when the directory arrives.
+ */
+function DirectoryFallback() {
+  return (
+    <>
+      <header className={HEADER_CLASS}>
+        <h1 className={HEADER_TITLE_CLASS}>People</h1>
+      </header>
+      <div className={FALLBACK_CARD_CLASS}>
+        <p className={FALLBACK_TEXT_CLASS}>Loading the member directory…</p>
+      </div>
+    </>
+  )
+}
+
+export default function PeoplePage({ searchParams }: PeoplePageProps) {
+  return (
+    <Suspense fallback={<DirectoryFallback />}>
+      <PeopleDirectory searchParams={searchParams} />
+    </Suspense>
+  )
+}

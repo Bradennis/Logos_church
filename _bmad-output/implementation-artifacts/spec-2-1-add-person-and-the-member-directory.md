@@ -66,16 +66,16 @@ context: []
 
 **Execution:**
 
-- [ ] `src/features/people/schemas.ts` — `personSchema` (Zod): firstName+lastName required, email/phone optional format-validated when present, status enum `visitor`/`member`/`inactive` defaulting to `visitor` (per Recorded Decisions); `PersonDocument` on the `DomainDocument` floor + field-errors type — the validation contract; auth's schemas.ts is the naming template
-- [ ] `src/features/people/repository.ts` — `createRepository<PersonDocument>('people')` + `PEOPLE_INDEXES` (assemblyId first field of every compound index: the directory page query and the duplicate lookup) + `ensurePeopleIndexes` + audit.ts-style WeakMap once-wrapper — the factory ensures nothing, so the story owns its ensure
-- [ ] `src/features/people/queries.ts` — paginated directory query (page → people slice + total + range), duplicate lookup (exact email/phone), and pure range/pagination math as testable helpers — DB-free testable; `app/**` imports queries per the README convention
-- [ ] `src/features/people/actions.ts` — `'use server'` `addPersonAction`: session → actor id, `resolveAssemblyContext()`, Zod parse, duplicate check → `CONFLICT_DUPLICATE` warn-not-block step with an acknowledge flag, persist via the repository (mutate), then `revalidatePath('/people')` — thin action over testable helpers, mirroring features/auth
-- [ ] `src/components/ui/modal.tsx` — the UX-DR6 primitive: centered overlay + scrim, closes on Cancel/CTA/outside click; `'use client'`; class-constants pattern — all ten handoff modals share it from here
-- [ ] `src/features/people/components/add-person-modal.tsx` — handoff field layout (first/last pair, email, phone [+ household per OQ-2]), the duplicate warning interstitial, `useActionState` wiring, "Save member" primary CTA — FR-4
-- [ ] `src/features/people/components/directory-table.tsx` — handoff row pattern (initials avatar, name + subline "Status · Joined <Mon YYYY>", tag-pill slot, last-seen "—"), pagination controls with the en-dash range, prev/next — FR-5 + NFR-P1
-- [ ] `app/(shell)/people/page.tsx` — server component: `resolveAssemblyContext()` (AssemblyError → honest error card naming the seed command), header ("People" + total count + gold "+ Add Person" CTA mounting the modal), table, pagination; guarded via the existing proxy (no matcher change) — the /people route
-- [ ] `src/features/people/*.test.ts` + `src/components/ui/modal.test.tsx` — schema validation, duplicate logic (normalization, case-insensitivity), pagination/range math, action wiring pins, modal structural pins via `renderToStaticMarkup` (the repo's no-renderer pattern) — every matrix row unit-tested DB-free with the fake-client seams
-- [ ] `e2e/` — no additions: the trio defers per the recorded decision (authenticated infra is a separate owner decision); the structural pins above ship in the unit suite
+- [x] `src/features/people/schemas.ts` — `personSchema` (Zod): firstName+lastName required, email/phone optional format-validated when present, status enum `visitor`/`member`/`inactive` defaulting to `visitor` (per Recorded Decisions); `PersonDocument` on the `DomainDocument` floor + field-errors type — the validation contract; auth's schemas.ts is the naming template
+- [x] `src/features/people/repository.ts` — `createRepository<PersonDocument>('people')` + `PEOPLE_INDEXES` (assemblyId first field of every compound index: the directory page query and the duplicate lookup) + `ensurePeopleIndexes` + audit.ts-style WeakMap once-wrapper — the factory ensures nothing, so the story owns its ensure
+- [x] `src/features/people/queries.ts` — paginated directory query (page → people slice + total + range), duplicate lookup (exact email/phone), and pure range/pagination math as testable helpers — DB-free testable; `app/**` imports queries per the README convention
+- [x] `src/features/people/actions.ts` — `'use server'` `addPersonAction`: session → actor id, `resolveAssemblyContext()`, Zod parse, duplicate check → `CONFLICT_DUPLICATE` warn-not-block step with an acknowledge flag, persist via the repository (mutate), then `revalidatePath('/people')` — thin action over testable helpers, mirroring features/auth
+- [x] `src/components/ui/modal.tsx` — the UX-DR6 primitive: centered overlay + scrim, closes on Cancel/CTA/outside click; `'use client'`; class-constants pattern — all ten handoff modals share it from here
+- [x] `src/features/people/components/add-person-modal.tsx` — handoff field layout (first/last pair, email, phone [+ household per OQ-2]), the duplicate warning interstitial, `useActionState` wiring, "Save member" primary CTA — FR-4
+- [x] `src/features/people/components/directory-table.tsx` — handoff row pattern (initials avatar, name + subline "Status · Joined <Mon YYYY>", tag-pill slot, last-seen "—"), pagination controls with the en-dash range, prev/next — FR-5 + NFR-P1
+- [x] `app/(shell)/people/page.tsx` — server component: `resolveAssemblyContext()` (AssemblyError → honest error card naming the seed command), header ("People" + total count + gold "+ Add Person" CTA mounting the modal), table, pagination; guarded via the existing proxy (no matcher change) — the /people route
+- [x] `src/features/people/*.test.ts` + `src/components/ui/modal.test.tsx` — schema validation, duplicate logic (normalization, case-insensitivity), pagination/range math, action wiring pins, modal structural pins via `renderToStaticMarkup` (the repo's no-renderer pattern) — every matrix row unit-tested DB-free with the fake-client seams
+- [x] `e2e/` — no additions: the trio defers per the recorded decision (authenticated infra is a separate owner decision); the structural pins above ship in the unit suite
 
 **Acceptance Criteria:**
 
@@ -89,6 +89,10 @@ context: []
 
 ## Implementation Notes
 
+- **cacheComponents reshaped the page (Next 16.4.6):** the first `/people` shape — the page body awaiting `searchParams` and resolving the Assembly context — failed the dead-URI build with "uncached or runtime data during prerendering" (Cache Components makes PPR the default: runtime access outside `<Suspense>` blocks prerendering). Restructured to the `(shell)` layout's own `ShellNav` pattern: a thin sync default-export shell + `<Suspense fallback={<DirectoryFallback />}>` around the exported async `PeopleDirectory`, which owns the route's WHOLE runtime surface (searchParams → page, context, directory query). The build now renders `/people` as ◐ Partial Prerender, and "never resolves a context at build" (Verification) holds structurally. `src/people-page.test.ts` pins the shell composition from source (thin default export, boundary + non-empty fallback, searchParams pass-through by direct invocation) and the directory section functionally (mocked resolver/query, real render).
+- **The duplicate step is derived, not effect-synced:** `react-hooks/set-state-in-effect` (eslint-config-next 16's React Compiler rule) refuses setState in an effect body, so the interstitial derives from the action result (`CONFLICT_DUPLICATE` + a dismissal flag re-armed in the submit event handler — "Edit details" dismisses the CURRENT answer only). The overlay's single remaining effect is the close-on-success prop call. The acknowledge hidden field mounts only while the interstitial shows (value `'1'`); the action treats its absence as "re-check" — the same contract the Design Notes pin above, without a controlled-input-without-onChange shape.
+- **The modal primitive is hook-free by contract** (class-constants pattern), so `modal.test.tsx` pins the close wiring by direct invocation: the scrim's own `onClick` closes only when `target === currentTarget`; a click inside the panel never closes. The a11y contract (`role="dialog"` + `aria-modal="true"` + header as accessible name) is markup-pinned via `renderToStaticMarkup`.
+
 ## Spec Change Log
 
 ## Review Triage Log
@@ -101,7 +105,18 @@ context: []
 - Empty state (undesigned in the handoff): token-consistent muted card (ink-600 on card, `rounded-card`) — "No people yet" with an Add Person invitation; out-of-range pages reuse it with page-honest wording.
 - Modal a11y contract: `role="dialog"` + `aria-modal="true"` + the header as its accessible name — pinned in the structural tests alongside the close trio.
 - Header count ("2,384") renders through a pure thousands-separator helper — `.toLocaleString()`/`Intl.NumberFormat` are lint-banned in every non-test source file (the 1.7 locale ban is syntactic and repo-wide).
-- Slot table (per the recorded slot-doctrine decision): each forward-owned element gets one row — element, owning story, treatment (disabled slot / omitted) — recorded here at implementation time.
+- Slot table (per the recorded slot-doctrine decision, filled at implementation time):
+
+  | Element (handoff surface) | Owning story | Treatment |
+  |---------------------------|--------------|-----------|
+  | HOUSEHOLD select (overlay) | 2.2 Households | Disabled slot + tooltip "Households arrive with Story 2.2" (layout fidelity; inert, never fictional) |
+  | TAGS preset chips (overlay) | 2.3 Tags | Omitted (a rendered-but-dead chip set would be fiction) |
+  | TAGS column (directory) | 2.3 Tags | Column header renders; cells empty (`data-tags-slot`) until pills exist |
+  | Checkbox column + bulk bar | 2.8 Bulk bar | Omitted |
+  | Row chevron + row click → profile | 2.5 Profile | Omitted (a row here is plain data, never a dead link) |
+  | Filter toolbar / search field | 2.4 Filters & search | Omitted |
+  | Numbered page pills + active-page pill | 2.4 Result counts | Omitted — 2.1 pins the en-dash range + prev/next only |
+  | Last-seen value | Epic 5 (attendance) | Renders "—" (honest per the AC; no faked data) |
 
 ## Verification
 
