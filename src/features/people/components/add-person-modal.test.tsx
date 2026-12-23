@@ -8,7 +8,8 @@
 //     is the action contract's job (CONFLICT_DUPLICATE → interstitial), pinned
 //     where the decision is made;
 //   - the slot doctrine (Recorded Decisions OQ-2) is pinned by ABSENCE: no
-//     tag chips (2.3), no checkboxes (2.8), household inert until 2.2.
+//     tag chips (2.3), no checkboxes (2.8); the household slot went LIVE with
+//     Story 2.2 as the PNG's text input (pinned as live, inert select gone).
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +57,10 @@ describe('Add Person overlay — the handoff field layout (overlay-add-person.pn
     expect(overlayMarkup).toContain('type="tel"')
     expect(overlayMarkup).toContain('placeholder="member@example.com"')
     expect(overlayMarkup).toContain('placeholder="+233 24 000 1122"')
+    // Story 2.2: the HOUSEHOLD slot is the PNG's typed text input (the
+    // overlay renders a typed value, not a dropdown).
+    expect(overlayMarkup).toContain('name="household"')
+    expect(overlayMarkup).toContain('placeholder="No household yet"')
   })
 
   it('wires the handoff footer: secondary Cancel left, primary "Save member" right', () => {
@@ -80,13 +85,19 @@ describe('Add Person overlay — the handoff field layout (overlay-add-person.pn
 })
 
 describe('Add Person overlay — the slot doctrine (Recorded Decisions OQ-2)', () => {
-  it('the household slot is inert: disabled select with the 2.2 tooltip', () => {
-    const selectTag = overlayMarkup.match(/<select\b[^>]*>/)?.[0] ?? ''
-    expect(selectTag, 'the household slot select exists').not.toBe('')
-    expect(selectTag).toContain('disabled')
-    expect(selectTag).toContain('title="Households arrive with Story 2.2"')
-    // The inert option label rides in the select's body, not its open tag.
-    expect(overlayMarkup).toContain('No household yet')
+  it('the household slot is LIVE (Story 2.2): a text input, the inert select gone', () => {
+    // The handoff's PNG renders a typed value — the slot submits the typed
+    // name (the action's resolve-or-create), so no disabled control remains.
+    expect(overlayMarkup).not.toContain('<select')
+    const householdTag =
+      overlayMarkup.match(/<input\b[^>]*name="household"[^>]*>/)?.[0] ?? ''
+    expect(householdTag, 'the household text input exists').not.toBe('')
+    // The slot's own tag carries no disabled attribute (the Button class
+    // names' `disabled:` variants are styling, not state — scoped check).
+    expect(householdTag).not.toContain('disabled')
+    expect(overlayMarkup).toContain('placeholder="No household yet"')
+    // No 2.1 tooltip copy survives on the live slot.
+    expect(overlayMarkup).not.toContain('Households arrive with Story 2.2')
   })
 
   it('renders NO tag chips until Story 2.3 (no fictional presets)', () => {
@@ -167,6 +178,18 @@ describe('deriveAddPersonView — the ActionResult→view derivation (pure, DB-f
     })
     expect(view.duplicateMessage).toBeNull()
     expect(view.confirmingDuplicate).toBe(false)
+    expect(view.formLevelMessages).toEqual([])
+  })
+
+  it('a household field error routes to the live input\'s channel (Story 2.2)', () => {
+    // INPUT_FIELD_KEYS carries 'household' now: the slot owns a FieldError
+    // channel like every input, so a household refusal never masquerades as a
+    // form-level alert.
+    const view = deriveAddPersonView(
+      { ok: false, error: { household: 'Household name is required.' } },
+      false,
+    )
+    expect(view.fieldErrors).toEqual({ household: 'Household name is required.' })
     expect(view.formLevelMessages).toEqual([])
   })
 

@@ -62,13 +62,13 @@ context: []
 
 **Execution:**
 
-- [ ] `src/features/people/schemas.ts` — add `HouseholdDocument` + the optional household field on `personSchema` (trim, blank=absent) + household copy constants — the validation contract mirrors `personSchema`
-- [ ] `src/features/people/repository.ts` — households collection trio + `HOUSEHOLDS_INDEXES` (unique `{assemblyId, nameKey}`); `{assemblyId, householdId}` added to `PEOPLE_INDEXES` — roll-ready grouping
-- [ ] `src/features/people/queries.ts` — `PersonRow.householdName` + the `listPeoplePage` join; `personSubline` household segment; household lookup by name key — DB-free on the client seam
-- [ ] `src/features/people/actions.ts` — resolve-or-create between parse and persist (audited `household.create` on new); `assignHouseholdAction` move surface (`person.household.assign`); named refusals per 2.1's gates
-- [ ] `src/features/people/components/add-person-modal.tsx` — live text input per the PNG (`name="household"`, placeholder "No household yet"), error channel, `INPUT_FIELD_KEYS`
-- [ ] `src/features/people/components/directory-table.tsx` — subline carries `householdName`
-- [ ] `src/features/people/*.test.ts` — flip the three pins above; new DB-free pins: resolve-or-create (new / existing / race), move audit row, subline with/without, the join, the DB refusal — every matrix row covered
+- [x] `src/features/people/schemas.ts` — add `HouseholdDocument` + the optional household field on `personSchema` (trim, blank=absent) + household copy constants — the validation contract mirrors `personSchema`
+- [x] `src/features/people/repository.ts` — households collection trio + `HOUSEHOLDS_INDEXES` (unique `{assemblyId, nameKey}`); `{assemblyId, householdId}` added to `PEOPLE_INDEXES` — roll-ready grouping
+- [x] `src/features/people/queries.ts` — `PersonRow.householdName` + the `listPeoplePage` join; `personSubline` household segment; household lookup by name key — DB-free on the client seam
+- [x] `src/features/people/actions.ts` — resolve-or-create between parse and persist (audited `household.create` on new); `assignHouseholdAction` move surface (`person.household.assign`); named refusals per 2.1's gates
+- [x] `src/features/people/components/add-person-modal.tsx` — live text input per the PNG (`name="household"`, placeholder "No household yet"), error channel, `INPUT_FIELD_KEYS`
+- [x] `src/features/people/components/directory-table.tsx` — subline carries `householdName`
+- [x] `src/features/people/*.test.ts` — flip the three pins above; new DB-free pins: resolve-or-create (new / existing / race), move audit row, subline with/without, the join, the DB refusal — every matrix row covered
 
 **Acceptance Criteria:**
 

@@ -9,7 +9,7 @@ import { ObjectId } from 'mongodb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssemblyContext } from '@/core/assembly'
 import { AssemblyError } from '@/core/assembly'
-import { PEOPLE_INDEXES } from './repository'
+import { HOUSEHOLDS_INDEXES, PEOPLE_INDEXES } from './repository'
 
 const ASSEMBLY_HEX = '507f1f77bcf86cd799439011'
 const STAFF_ID = '507f1f77bcf86cd799439033'
@@ -30,11 +30,27 @@ interface StoredPerson {
   phone?: string
   status: string
   joinedAt: string
+  householdId?: ObjectId
+}
+
+interface SeedHousehold {
+  name: string
+  nameKey: string
+  /** Fixed hex id (defaults to a fresh ObjectId). */
+  id?: string
+}
+
+interface StoredHousehold {
+  _id: ObjectId
+  assemblyId: ObjectId
+  name: string
+  nameKey: string
 }
 
 interface FakeWorld {
   client: import('mongodb').MongoClient
   people: StoredPerson[]
+  households: StoredHousehold[]
   auditRows: Array<Record<string, unknown>>
   indexSpecs: Array<{ collection: string; specs: unknown }>
   writeSessions: unknown[]
@@ -76,12 +92,19 @@ vi.mock('@/core/assembly', async (importOriginal) => {
 vi.mock('next/headers', () => ({ headers: holder.headers }))
 vi.mock('next/cache', () => ({ revalidatePath: holder.revalidatePath }))
 
-const { addPersonAction } = await import('./actions')
-const { ADD_PERSON_SESSION_REFUSAL } = await import('./schemas')
+const { addPersonAction, assignHouseholdAction } = await import('./actions')
+const { ADD_PERSON_SESSION_REFUSAL, ASSIGN_HOUSEHOLD_SESSION_REFUSAL } = await import('./schemas')
 
 function fakeWorld(
   seeds: StoredPerson[] = [],
-  knobs: { createIndexesError?: Error } = {},
+  knobs: {
+    createIndexesError?: Error
+    households?: SeedHousehold[]
+    householdsFindError?: Error
+    householdsInsertError?: Error
+    /** The nameKey the households findOne misses ONCE (the race's snapshot lag). */
+    hiddenHouseholdFirstFind?: string
+  } = {},
 ): FakeWorld {
   const people: StoredPerson[] = seeds.map((seed) => ({
     _id: seed._id ?? new ObjectId(),
@@ -92,20 +115,29 @@ function fakeWorld(
     phone: seed.phone,
     status: seed.status,
     joinedAt: seed.joinedAt,
+    householdId: seed.householdId,
+  }))
+  const households: StoredHousehold[] = (knobs.households ?? []).map((seed) => ({
+    _id: seed.id === undefined ? new ObjectId() : new ObjectId(seed.id),
+    assemblyId: new ObjectId(ASSEMBLY_HEX),
+    name: seed.name,
+    nameKey: seed.nameKey,
   }))
   const auditRows: Array<Record<string, unknown>> = []
   const indexSpecs: Array<{ collection: string; specs: unknown }> = []
   const writeSessions: unknown[] = []
-
-  const session = {
-    startTransaction: () => undefined,
-    commitTransaction: async () => undefined,
-    abortTransaction: async () => undefined,
-    endSession: async () => undefined,
-  }
+  let hiddenHouseholdFindUsed = false
 
   const client = {
-    startSession: () => session,
+    // A fresh session per mutate() call (the driver's shape): the domain
+    // write + its audit row share ONE session; two sequential mutates are two
+    // sessions — the pairing the tests pin.
+    startSession: () => ({
+      startTransaction: () => undefined,
+      commitTransaction: async () => undefined,
+      abortTransaction: async () => undefined,
+      endSession: async () => undefined,
+    }),
     db: () => ({
       collection: (name: string) => {
         if (name === 'auditLogs') {
@@ -116,6 +148,63 @@ function fakeWorld(
             insertOne: async (row: Record<string, unknown>, options: { session?: unknown }) => {
               writeSessions.push(options.session)
               auditRows.push(row)
+              return { acknowledged: true }
+            },
+          }
+        }
+        if (name === 'households') {
+          return {
+            createIndexes: async (specs: unknown) => {
+              indexSpecs.push({ collection: name, specs })
+              // The ensure-failure knob (the audit.test.ts fakeMongo precedent):
+              // the attempt is recorded, then the DDL refuses.
+              if (knobs.createIndexesError !== undefined) {
+                throw knobs.createIndexesError
+              }
+            },
+            findOne: async (filter: { assemblyId?: ObjectId; nameKey?: string }) => {
+              if (knobs.householdsFindError !== undefined) {
+                throw knobs.householdsFindError
+              }
+              const match =
+                households.find(
+                  (doc) =>
+                    doc.assemblyId.equals(filter.assemblyId ?? new ObjectId(ASSEMBLY_HEX)) &&
+                    doc.nameKey === filter.nameKey,
+                ) ?? null
+              // The race knob: the loser's first read misses the winner's row
+              // (the concurrent create committed after the snapshot); the
+              // re-resolve after the unique-index refusal sees it.
+              if (
+                knobs.hiddenHouseholdFirstFind === filter.nameKey &&
+                !hiddenHouseholdFindUsed
+              ) {
+                hiddenHouseholdFindUsed = true
+                return null
+              }
+              return match
+            },
+            insertOne: async (doc: StoredHousehold, options: { session?: unknown }) => {
+              if (knobs.householdsInsertError !== undefined) {
+                throw knobs.householdsInsertError
+              }
+              // The unique {assemblyId, nameKey} index's refusal, shaped like
+              // the driver's E11000 MongoServerError (numeric code field).
+              if (
+                households.some(
+                  (existing) =>
+                    existing.assemblyId.equals(doc.assemblyId) &&
+                    existing.nameKey === doc.nameKey,
+                )
+              ) {
+                const error = new Error('E11000 duplicate key error') as Error & {
+                  code?: unknown
+                }
+                error.code = 11000
+                throw error
+              }
+              writeSessions.push(options.session)
+              households.push(doc)
               return { acknowledged: true }
             },
           }
@@ -134,8 +223,28 @@ function fakeWorld(
             people.push(doc)
             return { acknowledged: true }
           },
-          findOne: async () => null,
-          updateOne: async () => ({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+          // The updateById pre-read (the move surface): exact {_id, assemblyId}.
+          findOne: async (filter: { _id?: ObjectId; assemblyId?: ObjectId }) =>
+            people.find(
+              (doc) =>
+                doc._id.equals(filter._id ?? doc._id) &&
+                doc.assemblyId.equals(filter.assemblyId ?? doc.assemblyId),
+            ) ?? null,
+          updateOne: async (
+            filter: { _id?: ObjectId; assemblyId?: ObjectId },
+            update: { $set?: Record<string, unknown> },
+          ) => {
+            const doc = people.find(
+              (person) =>
+                person._id.equals(filter._id ?? person._id) &&
+                person.assemblyId.equals(filter.assemblyId ?? person.assemblyId),
+            )
+            if (doc === undefined || update.$set === undefined) {
+              return { acknowledged: true, matchedCount: 0, modifiedCount: 0 }
+            }
+            Object.assign(doc, update.$set)
+            return { acknowledged: true, matchedCount: 1, modifiedCount: 1 }
+          },
           findOneAndUpdate: async () => null,
           // The duplicate lookup's cursor: exact-equality matches on the
           // assembly scope + the canonical contact fields (queries.ts).
@@ -158,7 +267,7 @@ function fakeWorld(
     }),
   } as unknown as import('mongodb').MongoClient
 
-  return { client, people, auditRows, indexSpecs, writeSessions }
+  return { client, people, households, auditRows, indexSpecs, writeSessions }
 }
 
 function formWith(fields: Record<string, string>): FormData {
@@ -416,6 +525,236 @@ describe('the directory DB refuses — a named non-field refusal, never a reject
     // Nothing persisted, nothing audited, no revalidation — the refusal is
     // honest about the directory's state.
     expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('matrix row "Happy assign" — the typed household resolves-or-creates at save (Story 2.2)', () => {
+  it('a new name creates the household audited and the person carries its id from birth', async () => {
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: '  Mensah Family ' }),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+
+    // One household row: the trimmed display name + the canonical key.
+    expect(holder.world!.households).toHaveLength(1)
+    const household = holder.world!.households[0]!
+    expect(household.name).toBe('Mensah Family')
+    expect(household.nameKey).toBe('mensah family')
+
+    // The person carries the household id from birth (the insert's data).
+    expect(holder.world!.people).toHaveLength(1)
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(
+      household._id.toHexString(),
+    )
+
+    // Two audit rows, one per mutate() call: household.create (before null,
+    // after the stored snapshot) then person.create (after carries the
+    // householdId, stringified — AD-13).
+    expect(holder.world!.auditRows).toHaveLength(2)
+    const [householdRow, personRow] = holder.world!.auditRows
+    expect(householdRow['actor']).toBe(STAFF_ID)
+    expect(householdRow['action']).toBe('household.create')
+    expect(householdRow['entity']).toEqual({
+      collection: 'households',
+      assemblyId: ASSEMBLY_HEX,
+      docId: household._id.toHexString(),
+    })
+    expect(householdRow['before']).toBeNull()
+    expect(householdRow['after']).toMatchObject({
+      name: 'Mensah Family',
+      nameKey: 'mensah family',
+    })
+    expect(personRow['action']).toBe('person.create')
+    const after = personRow['after'] as Record<string, unknown>
+    expect(after['householdId']).toBe(household._id.toHexString())
+
+    // The household's insert + audit rode ONE session; the person's rode
+    // another — two sequential mutate() calls (the spec's Design Notes: mutate
+    // audits one entity per call).
+    expect(holder.world!.writeSessions[0]).toBeDefined()
+    expect(holder.world!.writeSessions[1]).toBe(holder.world!.writeSessions[0])
+    expect(holder.world!.writeSessions[2]).toBe(holder.world!.writeSessions[3])
+    expect(holder.world!.writeSessions[2]).not.toBe(holder.world!.writeSessions[0])
+
+    // The households indexes are ensured before the write (DDL outside tx).
+    const householdsEnsure = holder.world!.indexSpecs.find(
+      (entry) => entry.collection === 'households',
+    )
+    expect(householdsEnsure?.specs).toBe(HOUSEHOLDS_INDEXES)
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+  })
+
+  it('a canonical match (case differs) reuses the household — no second row, no household.create', async () => {
+    const FAMILY = '507f1f77bcf86cd799439021'
+    holder.world = fakeWorld([], {
+      households: [{ name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY }],
+    })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'mensah FAMILY' }),
+    )
+    expect(result.ok).toBe(true)
+    expect(holder.world!.households).toHaveLength(1)
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(FAMILY)
+    expect(holder.world!.auditRows).toHaveLength(1)
+    expect(holder.world!.auditRows[0]!['action']).toBe('person.create')
+  })
+
+  it('a blank/whitespace household writes nothing and the person stays household-less', async () => {
+    for (const household of ['', '   ']) {
+      holder.world = fakeWorld()
+      const result = await addPersonAction(null, formWith({ ...VALID, household }))
+      expect(result.ok).toBe(true)
+      expect(holder.world!.households).toHaveLength(0)
+      expect(holder.world!.people).toHaveLength(1)
+      expect(holder.world!.people[0]!.householdId).toBeUndefined()
+      expect(holder.world!.auditRows).toHaveLength(1)
+      expect(holder.world!.auditRows[0]!['action']).toBe('person.create')
+    }
+  })
+
+  it('the race loser re-resolves onto the winner: one household row, no orphan audit row', async () => {
+    const WINNER = '507f1f77bcf86cd799439022'
+    // The winner's row is already stored (the concurrent create committed);
+    // this save's first lookup still misses it (snapshot lag), so its insert
+    // hits the unique {assemblyId, nameKey} refusal (E11000) and the action
+    // re-resolves onto the winner's row.
+    holder.world = fakeWorld([], {
+      households: [{ name: 'Mensah Family', nameKey: 'mensah family', id: WINNER }],
+      hiddenHouseholdFirstFind: 'mensah family',
+    })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'Mensah Family' }),
+    )
+    expect(result.ok).toBe(true)
+    expect(holder.world!.households).toHaveLength(1)
+    expect(holder.world!.households[0]!._id.toHexString()).toBe(WINNER)
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(WINNER)
+    // The loser's refused household.create committed nothing — not even an
+    // audit row (the transaction aborted); only person.create remains.
+    expect(holder.world!.auditRows).toHaveLength(1)
+    expect(holder.world!.auditRows[0]!['action']).toBe('person.create')
+  })
+})
+
+describe('matrix row "Move member" — assignHouseholdAction commits audited with before/after', () => {
+  const PERSON = '507f1f77bcf86cd799439044'
+
+  it('the move is the factory\'s updateById, audited person.household.assign with before/after snapshots', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignHouseholdAction(PERSON, 'Mensah Family')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.id).toBe(PERSON)
+
+    // The household was created audited, then the person's field moved.
+    expect(holder.world!.households).toHaveLength(1)
+    const household = holder.world!.households[0]!
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(
+      household._id.toHexString(),
+    )
+
+    const assign = holder.world!.auditRows.find(
+      (row) => row['action'] === 'person.household.assign',
+    )
+    expect(assign).toBeDefined()
+    expect(assign!['actor']).toBe(STAFF_ID)
+    expect(assign!['entity']).toEqual({
+      collection: 'people',
+      assemblyId: ASSEMBLY_HEX,
+      docId: PERSON,
+    })
+    // before: the person exactly as the update saw it (household-less);
+    // after: the same record carrying the new household id (hex, AD-13).
+    const before = assign!['before'] as Record<string, unknown>
+    const after = assign!['after'] as Record<string, unknown>
+    expect(before['householdId']).toBeUndefined()
+    expect(after['householdId']).toBe(household._id.toHexString())
+    expect(after['firstName']).toBe('Ama')
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+  })
+
+  it('moving onto an existing household reuses it — no second household row', async () => {
+    const FAMILY = '507f1f77bcf86cd799439021'
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })], {
+      households: [{ name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY }],
+    })
+    const result = await assignHouseholdAction(PERSON, '  MENSAH family ')
+    expect(result.ok).toBe(true)
+    expect(holder.world!.households).toHaveLength(1)
+    expect(holder.world!.people[0]!.householdId?.toHexString()).toBe(FAMILY)
+    expect(
+      holder.world!.auditRows.filter((row) => row['action'] === 'household.create'),
+    ).toHaveLength(0)
+    expect(
+      holder.world!.auditRows.filter((row) => row['action'] === 'person.household.assign'),
+    ).toHaveLength(1)
+  })
+
+  it('the assign action fail-closes on a missing session, named and writeless', async () => {
+    holder.getSession.mockResolvedValue(null)
+    const result = await assignHouseholdAction(PERSON, 'Mensah Family')
+    expect(result).toEqual({ ok: false, error: { session: ASSIGN_HOUSEHOLD_SESSION_REFUSAL } })
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+  })
+
+  it('a blank name on an explicit assign is a field refusal, never a silent no-op', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignHouseholdAction(PERSON, '   ')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect(result.error.household).toBe('Household name is required.')
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.people[0]!.householdId).toBeUndefined()
+    expect(holder.world!.auditRows).toHaveLength(0)
+  })
+
+  it("matrix row \"Assembly unseeded\": the resolver's AssemblyError becomes a named refusal, no write", async () => {
+    holder.resolveAssemblyContext.mockRejectedValue(
+      new AssemblyError(
+        'ASSEMBLY_ID "X" does not match any assembly — seed one with `pnpm seed:assembly --name <name> --code <CODE>`.',
+      ),
+    )
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignHouseholdAction(PERSON, 'Mensah Family')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect(result.error.assembly).toContain('pnpm seed:assembly')
+    expect(holder.world!.households).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('matrix row "DB failure" — the household path refuses named, never rejects', () => {
+  it('Mongo down at the household step resolves with err({ server }) — nothing persisted', async () => {
+    holder.world = fakeWorld([], {
+      createIndexesError: new Error('connection refused'),
+    })
+    const result = await addPersonAction(
+      null,
+      formWith({ ...VALID, household: 'Mensah Family' }),
+    )
+    // The frozen ActionResult contract: the promise RESOLVES with a named
+    // non-field refusal — never a rejection on the directory DB.
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    expect(holder.world!.people).toHaveLength(0)
+    expect(holder.world!.households).toHaveLength(0)
     expect(holder.world!.auditRows).toHaveLength(0)
     expect(holder.revalidatePath).not.toHaveBeenCalled()
   })

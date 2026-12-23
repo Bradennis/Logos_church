@@ -14,6 +14,13 @@
 // is the spec's contract), so a unique index here would be a second, wrong
 // refusal path on top of it.
 //
+// Story 2.2 extends the story: the `households` trio (collection + the
+// ensure-once WeakMap + repository) clones the people shape verbatim, and
+// HOUSEHOLDS_INDEXES carries the feature layer's ONE unique index — the
+// {assemblyId, nameKey} backstop for one household per Assembly per name.
+// PEOPLE_INDEXES also gains {assemblyId, householdId}: the roll-ready
+// grouping Story 5.2's tick contract consumes.
+//
 // The once-wrapper mirrors core/audit's ensureAuditIndexesOnce exactly: one
 // createIndexes per client (M0 ops budget), keyed by client so each injected
 // fake pays it once, failures dropped so the next call retries. DDL never sits
@@ -29,7 +36,7 @@ import {
   type CorrectableRepository,
   type RepositoryOptions,
 } from '@/core/repositories'
-import type { PersonDocument } from './schemas'
+import type { HouseholdDocument, PersonDocument } from './schemas'
 
 export const PEOPLE_COLLECTION = 'people'
 
@@ -40,6 +47,23 @@ export const PEOPLE_INDEXES: IndexDescription[] = [
   // The duplicate lookup: exact equality on the canonical email / phone.
   { key: { assemblyId: 1, email: 1 }, name: 'assembly_email' },
   { key: { assemblyId: 1, phone: 1 }, name: 'assembly_phone' },
+  // The roll-ready grouping (spec 2.2): people grouped by Assembly +
+  // household are Story 5.2's tick-unit contract; assemblyId first throughout.
+  { key: { assemblyId: 1, householdId: 1 }, name: 'assembly_householdId' },
+]
+
+export const HOUSEHOLDS_COLLECTION = 'households'
+
+/**
+ * The households indexes (spec 2.2): assemblyId first (the Always rule), and
+ * the feature layer's ONE unique index — `{assemblyId, nameKey}` unique is
+ * the backstop for "one household per Assembly per name": resolution rides
+ * the canonical lowercase key (case-insensitive), and the unique index is
+ * what refuses a concurrent double-create (the loser re-resolves onto the
+ * winner's row — the I/O matrix's race row).
+ */
+export const HOUSEHOLDS_INDEXES: IndexDescription[] = [
+  { key: { assemblyId: 1, nameKey: 1 }, name: 'assembly_nameKey_unique', unique: true },
 ]
 
 /**
@@ -83,10 +107,60 @@ export async function ensurePeopleIndexesOnce(client?: MongoClient): Promise<voi
 }
 
 /**
+ * The `households` collection. With no `client`, the process singleton from
+ * core/db (constructed on THIS first call — importing never connects); the
+ * `client` parameter is the DB-free test seam, mirroring peopleCollection.
+ */
+export function householdsCollection(client?: MongoClient): Collection<HouseholdDocument> {
+  const db = client ? client.db() : getDb()
+  return db.collection<HouseholdDocument>(HOUSEHOLDS_COLLECTION)
+}
+
+/** Creates the households indexes. Idempotent — safe on every call. */
+export async function ensureHouseholdsIndexes(collection: Collection<HouseholdDocument>): Promise<void> {
+  await collection.createIndexes(HOUSEHOLDS_INDEXES)
+}
+
+// One ensure per client, memoized — the people.ts pattern, verbatim in intent:
+// createIndexes is a DDL round-trip that must never repeat per read/write nor
+// sit inside a transaction. A failed ensure is dropped so the next call
+// retries; the awaiting caller still receives the rejection.
+const ensuredHouseholdClients = new WeakMap<MongoClient, Promise<void>>()
+
+/**
+ * ensureHouseholdsIndexes, once per client. With no `client`, keyed by the
+ * process singleton from core/db (stable per process, so the DDL runs once
+ * per server instance).
+ */
+export async function ensureHouseholdsIndexesOnce(client?: MongoClient): Promise<void> {
+  const key = client ?? getMongoClient()
+  let pending = ensuredHouseholdClients.get(key)
+  if (pending === undefined) {
+    pending = ensureHouseholdsIndexes(householdsCollection(key))
+    ensuredHouseholdClients.set(key, pending)
+    pending.catch(() => {
+      ensuredHouseholdClients.delete(key)
+    })
+  }
+  await pending
+}
+
+/**
  * The Assembly-scoped `people` repository — the story's ONLY write surface
  * (spec 2.1 Always: every person write goes through mutate() via
  * createRepository('people')). `options.client` is the DB-free test seam.
  */
 export function peopleRepository(options: RepositoryOptions = {}): CorrectableRepository<PersonDocument> {
   return createRepository<PersonDocument>(PEOPLE_COLLECTION, options)
+}
+
+/**
+ * The Assembly-scoped `households` repository (spec 2.2). `households` is
+ * NOT in PROTECTED_COLLECTIONS (core/repositories.ts) → correctable by
+ * default; 2.2 only inserts through it (creates are audited household.create),
+ * but the standard surface is what the factory hands a non-protected name.
+ * `options.client` is the DB-free test seam.
+ */
+export function householdsRepository(options: RepositoryOptions = {}): CorrectableRepository<HouseholdDocument> {
+  return createRepository<HouseholdDocument>(HOUSEHOLDS_COLLECTION, options)
 }

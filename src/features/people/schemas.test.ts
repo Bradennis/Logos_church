@@ -6,9 +6,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   ADD_PERSON_SESSION_REFUSAL,
+  ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
   PERSON_STATUSES,
   canonicalEmail,
+  canonicalHouseholdName,
   canonicalPhone,
+  householdNameSchema,
   personSchema,
   statusLabel,
 } from './schemas'
@@ -22,6 +25,7 @@ describe('personSchema — required names', () => {
       lastName: 'Mensah',
       email: undefined,
       phone: undefined,
+      household: undefined,
       status: 'visitor',
     })
   })
@@ -169,9 +173,55 @@ describe('canonicalization — the duplicate-matching contract', () => {
   })
 })
 
+describe('personSchema — the household slot (Story 2.2)', () => {
+  it('carries a typed household name, trimmed', () => {
+    const parsed = personSchema.safeParse({
+      firstName: 'Akosua',
+      lastName: 'Mensah',
+      household: '  Mensah Family ',
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.household).toBe('Mensah Family')
+  })
+
+  it('treats an empty or whitespace-only household as absence, not a malformed value', () => {
+    for (const household of ['', '   ', '\t ']) {
+      const parsed = personSchema.safeParse({ firstName: 'A', lastName: 'B', household })
+      expect(parsed.success, household).toBe(true)
+      expect(parsed.success && parsed.data.household).toBeUndefined()
+    }
+  })
+
+  it('an explicit assign refuses a blank name — householdNameSchema is required/trimmed/non-empty', () => {
+    for (const household of ['', '   ', undefined]) {
+      const parsed = householdNameSchema.safeParse(household)
+      expect(parsed.success, String(household)).toBe(false)
+      if (parsed.success) continue
+      expect(parsed.error.issues[0]?.message).toBe('Household name is required.')
+    }
+    const valid = householdNameSchema.safeParse('  Mensah Family ')
+    expect(valid.success).toBe(true)
+    expect(valid.success && valid.data).toBe('Mensah Family')
+  })
+})
+
+describe('canonicalization — household names (the nameKey contract)', () => {
+  it('canonicalHouseholdName trims and lowercases (case-insensitive equality)', () => {
+    expect(canonicalHouseholdName('  Mensah Family ')).toBe('mensah family')
+    expect(canonicalHouseholdName('Mensah Family')).toBe(
+      canonicalHouseholdName('mensah FAMILY'),
+    )
+  })
+})
+
 describe('copy constants', () => {
   it('the session refusal is a named, non-empty sentence', () => {
     expect(ADD_PERSON_SESSION_REFUSAL.length).toBeGreaterThan(0)
     expect(ADD_PERSON_SESSION_REFUSAL).toContain('staff')
+  })
+
+  it('the assign refusal names its own action (Story 2.2)', () => {
+    expect(ASSIGN_HOUSEHOLD_SESSION_REFUSAL).toContain('staff')
+    expect(ASSIGN_HOUSEHOLD_SESSION_REFUSAL).toContain('household')
   })
 })

@@ -6,8 +6,10 @@
 // full-width, PHONE + HOUSEHOLD side-by-side, Cancel + "Save member" indigo
 // CTA, header "Add person". The slot doctrine (Recorded Decisions OQ-2)
 // decides the forward-owned elements:
-//   - HOUSEHOLD: disabled select with a tooltip (layout fidelity) — the model
-//     arrives with Story 2.2, so the slot renders inert, never fictional;
+//   - HOUSEHOLD: LIVE with Story 2.2 — a text input per the PNG (the overlay
+//     renders a typed value, not a dropdown): the typed name resolves-or-
+//     creates the household on save (the action's gate 5); blank = no
+//     household (the placeholder carries 2.1's honest slot copy);
 //   - TAGS preset chips: OMITTED until Story 2.3 (no dead interactive
 //     controls — a rendered-but-dead chip set would be fiction).
 //
@@ -36,7 +38,8 @@ const TRIGGER_LABEL = '+ Add Person'
 // church's system too.
 const OVERLAY_TITLE = 'Add person'
 const OVERLAY_SUBTITLE = 'New member record · Logos Church database'
-const HOUSEHOLD_TOOLTIP = 'Households arrive with Story 2.2'
+// The honest slot copy 2.1 carried on the inert placeholder: blank = none.
+const HOUSEHOLD_PLACEHOLDER = 'No household yet'
 
 const LABEL_CLASS = 'text-xs font-semibold uppercase tracking-wide text-ink-600'
 const INPUT_CLASS =
@@ -80,8 +83,9 @@ function FieldError({ id, message }: { id: string; message: string }) {
 
 /** The overlay's input fields — the per-input error channel. A refused-result
  * key OUTSIDE this list is a form-level refusal (session, assembly, server):
- * named, honest, never tied to a nonexistent input. */
-const INPUT_FIELD_KEYS: readonly string[] = ['firstName', 'lastName', 'email', 'phone']
+ * named, honest, never tied to a nonexistent input. 'household' joins with
+ * Story 2.2 — the live text slot owns a FieldError channel like every input. */
+const INPUT_FIELD_KEYS: readonly string[] = ['firstName', 'lastName', 'email', 'phone', 'household']
 
 export interface AddPersonFormView {
   /** The CONFLICT_DUPLICATE message, when the action refused on a duplicate. */
@@ -242,20 +246,25 @@ export function AddPersonOverlay({ onClose }: { onClose: () => void }) {
               {fieldErrors.phone ? <FieldError id="phone-error" message={fieldErrors.phone} /> : null}
             </div>
             <div>
-              <label htmlFor="household-slot" className={LABEL_CLASS}>
+              <label htmlFor="household" className={LABEL_CLASS}>
                 Household
               </label>
-              {/* Slot doctrine (OQ-2): disabled select with tooltip — the
-                  household model arrives with Story 2.2; the slot keeps the
-                  handoff's layout without a dead-but-live control. */}
-              <select
-                id="household-slot"
-                disabled
-                title={HOUSEHOLD_TOOLTIP}
-                className={`${INPUT_CLASS} disabled:cursor-not-allowed disabled:opacity-60`}
-              >
-                <option value="">No household yet</option>
-              </select>
+              {/* Story 2.2: the slot goes live as the PNG's text input — the
+                  typed name resolves-or-creates the household on save (the
+                  action's gate 5); blank is absence, and the placeholder
+                  carries 2.1's honest slot copy. */}
+              <input
+                id="household"
+                name="household"
+                type="text"
+                placeholder={HOUSEHOLD_PLACEHOLDER}
+                className={INPUT_CLASS}
+                aria-invalid={fieldErrors.household ? true : undefined}
+                aria-describedby={fieldErrors.household ? 'household-error' : undefined}
+              />
+              {fieldErrors.household ? (
+                <FieldError id="household-error" message={fieldErrors.household} />
+              ) : null}
             </div>
           </div>
 

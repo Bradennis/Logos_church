@@ -5,6 +5,12 @@
 // Story 1.6's mutate()/repository factory: `PersonDocument` clears the
 // DomainDocument floor (assemblyId + _id are the factory's, AD-4).
 //
+// Story 2.2 extends the contract with the household pair: `HouseholdDocument`
+// (name + the canonical lowercase nameKey the unique index enforces) and the
+// person's optional `householdId` — membership lives on the person, so ≤1
+// household per Member is structural, and the Add Person slot's typed name
+// resolves-or-creates at save time (actions.ts).
+//
 // Canonical contact storage (spec 2.1 Boundaries): duplicate matching is
 // EXACT equality — email case-insensitive, phone normalized to digits — so
 // both fields persist in canonical form (email lowercased, phone digits-only).
@@ -12,6 +18,7 @@
 // compound index can serve; the directory never renders a raw contact, and the
 // duplicate interstitial names the matched contact in that same canonical
 // form (honest, and identical for every spelling of the same contact).
+import type { ObjectId } from 'mongodb'
 import { z } from 'zod'
 import type { DomainDocument } from '@/core/repositories'
 
@@ -75,6 +82,16 @@ export const personSchema = z.object({
       .regex(PHONE_PATTERN, 'Enter a valid phone number.')
       .optional(),
   ),
+  // The HOUSEHOLD slot (overlay-add-person.png) goes live with Story 2.2: a
+  // typed name, blank/whitespace = absence (absentWhenBlank, the one blank
+  // policy), trimmed here and canonicalized at save time
+  // (canonicalHouseholdName). The person never stores the NAME — only the
+  // resolved householdId (PersonDocument); the name reaches the directory by
+  // the page's household join (queries.ts).
+  household: z.preprocess(
+    absentWhenBlank,
+    z.string().trim().min(1, 'Household name is required.').optional(),
+  ),
   // The Add Person form never submits a status: intake defaults to Visitor
   // (spec Always). The enum rides the schema so later stories (2.7's status
   // changes) validate through the same contract.
@@ -85,6 +102,17 @@ export type PersonInput = z.infer<typeof personSchema>
 
 /** Per-field messages (AD-14 FieldErrors shape). */
 export type PersonFieldErrors = Partial<Record<keyof PersonInput, string>>
+
+/**
+ * The household NAME input contract — Add Person's live slot and the assign/
+ * move surface (2.5's profile mount) share it: required, trimmed, non-empty.
+ * Blank is absence only on the person's optional household field; an explicit
+ * assign with nothing to type is a refusal, never a silent no-op.
+ */
+export const householdNameSchema = z
+  .string({ error: 'Household name is required.' })
+  .trim()
+  .min(1, 'Household name is required.')
 
 // ── Document model ──────────────────────────────────────────────────────────
 
@@ -104,6 +132,25 @@ export interface PersonDocument extends DomainDocument {
   status: PersonStatus
   /** UTC ISO (utcIso) — string-sortable, newest-first directory sort. */
   joinedAt: string
+  /**
+   * The household this Member belongs to (FR-10: ≤1 per Member — one
+   * optional field IS the enforcement; membership never rides as an array on
+   * the household). The NAME is never stored here: the directory resolves it
+   * by the page's householdId→name join (queries.ts).
+   */
+  householdId?: ObjectId
+}
+
+/**
+ * A stored `households` document (Story 2.2): one row per Assembly per
+ * household name. `name` is the display form as typed (trimmed); `nameKey`
+ * is the canonical lowercase key (canonicalHouseholdName) the unique
+ * `{assemblyId, nameKey}` index enforces — case-insensitive resolution by
+ * exact canonical equality, never fuzzy matching (2.1's duplicate doctrine).
+ */
+export interface HouseholdDocument extends DomainDocument {
+  name: string
+  nameKey: string
 }
 
 // ── Canonicalization (the duplicate-matching contract) ──────────────────────
@@ -118,6 +165,16 @@ export function canonicalPhone(value: string): string {
   return value.replace(/\D+/g, '')
 }
 
+/**
+ * The stored/matched form of a household name: trimmed + lowercased — the
+ * canonical key (nameKey) the unique `{assemblyId, nameKey}` index enforces,
+ * so "Mensah Family" and "mensah family" resolve to ONE household per
+ * Assembly (case-insensitive, exact canonical equality — no fuzzy matching).
+ */
+export function canonicalHouseholdName(value: string): string {
+  return value.trim().toLowerCase()
+}
+
 // ── Copy constants ──────────────────────────────────────────────────────────
 // Message constants live beside the schema they accompany (auth's
 // schemas.ts precedent) so the action and the modal cannot disagree. The
@@ -125,3 +182,4 @@ export function canonicalPhone(value: string): string {
 // write) — a field-keyed refusal inside the frozen ActionResult shape, since
 // the ErrorCode enum is a totality-pinned list this story must not touch.
 export const ADD_PERSON_SESSION_REFUSAL = 'Sign in as a staff user to add a member.'
+export const ASSIGN_HOUSEHOLD_SESSION_REFUSAL = 'Sign in as a staff user to assign a household.'

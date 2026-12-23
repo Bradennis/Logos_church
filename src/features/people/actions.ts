@@ -12,35 +12,65 @@
 //   4. duplicate warn-not-block — exact match against the Assembly's records;
 //      the CONFLICT_DUPLICATE step names them and NEVER blocks: the
 //      acknowledge flag (a hidden form field) persists the person anyway;
-//   5. persist through the repository — the factory's mutate(): the domain
+//   5. household resolve-or-create (Story 2.2) — the typed name canonicalizes
+//      to the {assemblyId, nameKey} key and resolves the Assembly's existing
+//      household, or creates one through the households repository (audited
+//      `household.create`); a blank field is absence and writes nothing. It
+//      sits AFTER the duplicate refusal so a warned save never mints an
+//      orphan household, and BEFORE the persist so the person carries the
+//      resolved householdId from birth;
+//   6. persist through the repository — the factory's mutate(): the domain
 //      insert and its `person.create` audit row commit in ONE transaction,
 //      actor = the Staff User id; then revalidatePath('/people').
 //
-// Steps 4–5's directory-DB awaits are GUARDED: a MongoDB failure returns a
+// Steps 4–6's directory-DB awaits are GUARDED: a MongoDB failure returns a
 // NAMED NON-FIELD refusal — the action NEVER rejects on the directory DB, so
 // useActionState always receives an update and the form is never lost to the
 // root error boundary (the frozen "server actions return ActionResult"
 // contract). revalidatePath('/people') sits OUTSIDE the guard: its failure is
 // Next cache internals, not the directory DB.
 //
+// Story 2.2 adds the household pair to this action (spec 2.2): step 5's
+// resolve-or-create (typed name → canonical {assemblyId, nameKey} → existing
+// household or an audited `household.create`), and — as a sibling action —
+// `assignHouseholdAction`, the audited move surface (`person.household.assign`
+// via the factory's updateById) that ships DB-free here and awaits Story 2.5's
+// profile mount (2.2 invents no move UI: the frozen handoff has none).
+//
 // A 'use server' file may export ONLY async functions (plus types): the copy
 // constants live in schemas.ts and the duplicate copy in queries.ts, so the
 // exported surface stays legal.
+import type { ObjectId } from 'mongodb'
 import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/core/auth'
-import { AssemblyError, resolveAssemblyContext } from '@/core/assembly'
+import {
+  AssemblyError,
+  resolveAssemblyContext,
+  type AssemblyContext,
+} from '@/core/assembly'
+import { objectIdFromHexString } from '@/core/db'
 import { err, ok, type ActionResult } from '@/core/domain'
+import { RepositoryError } from '@/core/repositories'
 import { utcIso } from '@/core/time'
-import { ensurePeopleIndexesOnce, peopleRepository } from './repository'
+import {
+  ensureHouseholdsIndexesOnce,
+  ensurePeopleIndexesOnce,
+  householdsRepository,
+  peopleRepository,
+} from './repository'
 import {
   findDuplicates,
   duplicateMatchMessage,
+  findHouseholdByNameKey,
 } from './queries'
 import {
   ADD_PERSON_SESSION_REFUSAL,
+  ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
   canonicalEmail,
+  canonicalHouseholdName,
   canonicalPhone,
+  householdNameSchema,
   personSchema,
   type PersonFieldErrors,
 } from './schemas'
@@ -52,15 +82,83 @@ export type AddPersonResult = ActionResult<{ id: string }>
 // walks (auth's first-message-wins pattern, per field). Status is deliberately
 // ABSENT: intake NEVER parses a submitted status (the schema's visitor default
 // is the only intake — a crafted POST cannot mint member/inactive; Story 2.7
-// owns status changes).
-const ISSUE_FIELDS: readonly string[] = ['firstName', 'lastName', 'email', 'phone']
+// owns status changes). 'household' joins with Story 2.2: the live text slot's
+// per-input error channel (the modal's FieldError render).
+const ISSUE_FIELDS: readonly string[] = ['firstName', 'lastName', 'email', 'phone', 'household']
 
-// The directory DB's named refusal (steps 4–5's guard): honest, retry-shaped.
+// The directory DB's named refusal (steps 4–6's guard): honest, retry-shaped.
 // A non-input field key, so the overlay renders it as its form-level alert.
 // Not exported — a 'use server' file exports only async functions (plus
 // types), and the modal never needs the constant itself.
 const ADD_PERSON_DB_REFUSAL =
   'The directory database could not complete the save — please try again.'
+
+// The assign/move action's twin refusal (spec 2.2): same guard contract — a
+// MongoDB failure at resolve/create/update RESOLVES with this named non-field
+// refusal; the action never rejects on the directory DB.
+const ASSIGN_HOUSEHOLD_DB_REFUSAL =
+  'The directory database could not complete the household assignment — please try again.'
+
+/**
+ * The unique-index refusal's shape check (E11000, duplicate key): the driver's
+ * MongoServerError carries the numeric code on the error; the feature layer may
+ * not import the driver at runtime (Story 1.6's ban), so the check reads the
+ * code field itself — nothing else rides it, and a non-11000 throw is
+ * re-thrown untouched (the guard turns it into the named refusal).
+ */
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 11000
+  )
+}
+
+/**
+ * Household resolve-or-create (spec 2.2 Always + I/O matrix "Happy assign" /
+ * "Assign existing" / "Concurrent create"): the typed name canonicalizes to
+ * the {assemblyId, nameKey} key and resolves the Assembly's EXISTING household
+ * — no second row on a canonical match, case-insensitive — or, when none
+ * exists, creates one through the households repository's mutate() path,
+ * audited `household.create` (actor = the Staff User id, same Assembly scope
+ * as the person write). Returns the household's ObjectId for the person write.
+ *
+ * The race backstop: two saves typing the same NEW name can both miss the
+ * lookup; the loser's insert hits the unique {assemblyId, nameKey} index and
+ * is refused (E11000). That refusal is not final — the loser re-resolves and
+ * lands on the winner's row (the matrix's "re-resolve lands on the same
+ * household"). Only a re-resolve that STILL finds nothing re-throws, into the
+ * guard's named non-field refusal.
+ */
+async function resolveOrCreateHouseholdId(
+  context: AssemblyContext,
+  actor: string,
+  typedName: string,
+): Promise<ObjectId> {
+  const nameKey = canonicalHouseholdName(typedName)
+  // DDL never sits inside a transaction — the ensure runs OUTSIDE mutate(),
+  // before it (the people-index precedent).
+  await ensureHouseholdsIndexesOnce()
+  const households = householdsRepository()
+  const existing = await findHouseholdByNameKey(context, nameKey)
+  if (existing !== null) return existing._id
+  try {
+    const id = await households.insert(context, actor, 'household.create', {
+      name: typedName.trim(),
+      nameKey,
+    })
+    const objectId = objectIdFromHexString(id)
+    if (objectId === null) {
+      throw new RepositoryError(
+        `household.create resolved with the unusable id "${id}" — refusing to carry it onto a person.`,
+      )
+    }
+    return objectId
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error
+    const raced = await findHouseholdByNameKey(context, nameKey)
+    if (raced === null) throw error
+    return raced._id
+  }
+}
 
 /** Raw string extraction — the schema's preprocess (absentWhenBlank,
  * schemas.ts) owns trim/blank→absent, so this stays a typeof check: one
@@ -95,6 +193,7 @@ export async function addPersonAction(
     lastName: formValue(formData, 'lastName'),
     email: formValue(formData, 'email'),
     phone: formValue(formData, 'phone'),
+    household: formValue(formData, 'household'),
   })
   if (!parsed.success) {
     const fieldErrors: PersonFieldErrors = {}
@@ -128,12 +227,20 @@ export async function addPersonAction(
   //    absent (the hidden form field travels '1' from the interstitial's
   //    "Save anyway"); the match is exact equality on canonical contacts
   //    against the current Assembly's records — a warn, never a block.
-  // 5. Persist through the factory's mutate(): domain insert + `person.create`
+  // 5. Household resolve-or-create (Story 2.2): AFTER the duplicate refusal so
+  //    a warned save never mints an orphan household; a blank field is absence
+  //    (the schema's blank policy) and writes nothing; a typed name resolves
+  //    the Assembly's existing household or creates one, audited
+  //    `household.create` — two sequential mutate() calls is the spec's shape
+  //    (mutate audits one entity per call; a failure between them leaves an
+  //    empty household, harmless — v1 has no deletes).
+  // 6. Persist through the factory's mutate(): domain insert + `person.create`
   //    audit row (actor = the Staff User id) in ONE transaction; canonical
-  //    contacts stored; joinedAt = utcIso() (status defaults to visitor via
-  //    the schema). The people indexes are ensured once per client before the
-  //    write — DDL never sits inside a transaction.
-  //    BOTH steps' directory-DB awaits are guarded below: a MongoDB failure is
+  //    contacts stored; the person carries the resolved householdId from
+  //    birth; joinedAt = utcIso() (status defaults to visitor via the schema).
+  //    The people indexes are ensured once per client before the write — DDL
+  //    never sits inside a transaction.
+  //    ALL steps' directory-DB awaits are guarded below: a MongoDB failure is
   //    a named non-field refusal, never a rejected action.
   const acknowledged = formData.get('acknowledge') === '1'
   let id: string
@@ -144,6 +251,10 @@ export async function addPersonAction(
         return err({ code: 'CONFLICT_DUPLICATE', message: duplicateMatchMessage(matches) })
       }
     }
+    const householdId =
+      input.household === undefined
+        ? undefined
+        : await resolveOrCreateHouseholdId(context, actor, input.household)
     await ensurePeopleIndexesOnce()
     const repository = peopleRepository()
     id = await repository.insert(context, actor, 'person.create', {
@@ -153,6 +264,7 @@ export async function addPersonAction(
       phone: input.phone === undefined ? undefined : canonicalPhone(input.phone),
       status: input.status,
       joinedAt: utcIso(),
+      ...(householdId === undefined ? {} : { householdId }),
     })
   } catch {
     return err({ server: ADD_PERSON_DB_REFUSAL })
@@ -161,4 +273,70 @@ export async function addPersonAction(
   // directory DB — it must not masquerade as a save refusal.
   revalidatePath('/people')
   return ok({ id })
+}
+
+/** The move surface's result shape: success carries the moved person's id. */
+export type AssignHouseholdResult = ActionResult<{ id: string }>
+
+/**
+ * The audited household MOVE surface (spec 2.2 Recorded Decisions): the
+ * assign action ships DB-free here and awaits Story 2.5's profile mount — 2.2
+ * invents no move UI, because the frozen handoff has none and the slot doctrine
+ * forbids fictional controls. Same gate spine as Add Person:
+ *   1. session fail-closed — named refusal, no write;
+ *   2. the typed name through householdNameSchema — required/trimmed/non-empty:
+ *      blank on an EXPLICIT assign is a refusal, never a silent no-op
+ *      (clear/unassign is not 2.2's surface — not in the AC; 2.5 may own it);
+ *   3. Assembly context — AssemblyError becomes its named refusal;
+ *   4–5. resolve-or-create (the same helper Add Person rides), then the move
+ *      itself: the people repository's updateById — the factory's audited
+ *      correct-only update — commits `person.household.assign` with before/
+ *      after snapshots (householdId before → after) in ONE transaction, actor
+ *      = the Staff User id. A person id that is not found (or not an id at
+ *      all) throws inside mutate() and aborts: no commit, no audit row, and
+ *      the guard resolves it as a named non-field refusal.
+ * Then revalidatePath('/people') so the directory reflects the move.
+ */
+export async function assignHouseholdAction(
+  personId: string,
+  household: string,
+): Promise<AssignHouseholdResult> {
+  const requestHeaders = await headers().catch(() => undefined)
+  if (requestHeaders === undefined) {
+    return err({ session: ASSIGN_HOUSEHOLD_SESSION_REFUSAL })
+  }
+  const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
+  const actor = session?.user?.id
+  if (typeof actor !== 'string' || actor.length === 0) {
+    return err({ session: ASSIGN_HOUSEHOLD_SESSION_REFUSAL })
+  }
+
+  const parsed = householdNameSchema.safeParse(household)
+  if (!parsed.success) {
+    return err({
+      household: parsed.error.issues[0]?.message ?? 'Household name is required.',
+    })
+  }
+
+  let context
+  try {
+    context = await resolveAssemblyContext()
+  } catch (error) {
+    if (error instanceof AssemblyError) {
+      // The message already carries the seed command — honest and actionable.
+      return err({ assembly: error.message })
+    }
+    throw error
+  }
+
+  try {
+    const householdId = await resolveOrCreateHouseholdId(context, actor, parsed.data)
+    await peopleRepository().updateById(context, actor, 'person.household.assign', personId, {
+      householdId,
+    })
+  } catch {
+    return err({ server: ASSIGN_HOUSEHOLD_DB_REFUSAL })
+  }
+  revalidatePath('/people')
+  return ok({ id: personId })
 }

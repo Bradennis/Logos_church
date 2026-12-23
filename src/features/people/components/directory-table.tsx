@@ -15,7 +15,9 @@
 //   - numbered page pills             → 2.4's result-counts expansion (the
 //     spec pins the en-dash range + prev/next for 2.1).
 // Last seen renders "—" until Epic 5's attendance data exists (spec 2.1 AC:
-// honest, never faked).
+// honest, never faked). Story 2.2: the name subline appends the Member's
+// household (row.householdName, the page's indexed join) when one exists —
+// UJ-1's same-surname disambiguator; household-less rows keep 2.1's copy.
 import Link from 'next/link'
 import { personInitials, personSubline, type PersonRow } from '../queries'
 
@@ -103,7 +105,7 @@ export function DirectoryTable({ rows, total, page, pageCount, rangeText }: Dire
                             {row.firstName} {row.lastName}
                           </span>
                           <span className={SUBLIME_CLASS}>
-                            {personSubline(row.status, row.joinedAt)}
+                            {personSubline(row.status, row.joinedAt, row.householdName)}
                           </span>
                         </span>
                       </div>

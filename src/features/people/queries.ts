@@ -4,6 +4,11 @@
 // `client` seam (the repositories.test.ts fakeWorld pattern) and importing
 // this module never connects.
 //
+// Story 2.2 adds the household read half (spec 2.2 Code Map): the page's
+// single indexed householdId→name join (PersonRow.householdName), the
+// household segment of the subline formula, and resolution by canonical name
+// key (findHouseholdByNameKey) — the save path's resolve-or-create read half.
+//
 // Scoping doctrine: every read here is Assembly-scoped IN THE QUERY ITSELF —
 // the filter's first field is always the context's assemblyId, exactly the
 // factory's structural scope (a wrong-Assembly record is simply not found,
@@ -17,7 +22,7 @@
 // No runtime driver import (Story 1.6's ban): the single `mongodb` import is
 // type-only (erased, allowed anywhere) — the runtime ObjectId surface comes
 // from core/db.
-import type { MongoClient } from 'mongodb'
+import type { MongoClient, ObjectId } from 'mongodb'
 import { sessionInitials } from '@/components/ui/initials'
 import { objectIdFromHexString } from '@/core/db'
 import type { AssemblyContext } from '@/core/assembly'
@@ -26,10 +31,16 @@ import {
   canonicalEmail,
   canonicalPhone,
   statusLabel,
+  type HouseholdDocument,
   type PersonDocument,
   type PersonStatus,
 } from './schemas'
-import { ensurePeopleIndexesOnce, peopleCollection } from './repository'
+import {
+  ensureHouseholdsIndexesOnce,
+  ensurePeopleIndexesOnce,
+  householdsCollection,
+  peopleCollection,
+} from './repository'
 
 // ── Page size ───────────────────────────────────────────────────────────────
 // The PRD delegates the size ("real page size is an architecture choice");
@@ -47,6 +58,12 @@ export interface PersonRow {
   phone?: string
   status: PersonStatus
   joinedAt: string
+  /**
+   * The household's display name, resolved by the page's single indexed
+   * householdId→name join (spec 2.2); absent when the Member has no
+   * household — the subline then keeps 2.1's formula untouched.
+   */
+  householdName?: string
 }
 
 /** The 1-based inclusive positions of the rows a page shows. */
@@ -89,7 +106,7 @@ function requireScopedAssemblyId(ctx: AssemblyContext) {
   return assemblyId
 }
 
-function toRow(doc: PersonDocument): PersonRow {
+function toRow(doc: PersonDocument, householdName?: string): PersonRow {
   return {
     id: doc._id.toHexString(),
     firstName: doc.firstName,
@@ -98,7 +115,40 @@ function toRow(doc: PersonDocument): PersonRow {
     phone: doc.phone,
     status: doc.status,
     joinedAt: doc.joinedAt,
+    householdName,
   }
+}
+
+/**
+ * The page's household join (spec 2.2 I/O matrix "Directory join"): ONE
+ * indexed lookup maps the page's DISTINCT householdIds to their display
+ * names, so a page full of one family costs a single households read. The
+ * households indexes are ensured first (DDL never sits inside a transaction);
+ * the lookup is Assembly-scoped in the query itself, like every read here. A
+ * page with no households reads nothing — no DDL, no find.
+ */
+async function householdNamesById(
+  assemblyId: ObjectId,
+  docs: readonly PersonDocument[],
+  options: PeopleQueryOptions,
+): Promise<Map<string, string>> {
+  const ids: ObjectId[] = []
+  const seen = new Set<string>()
+  for (const doc of docs) {
+    if (doc.householdId === undefined) continue
+    const hex = doc.householdId.toHexString()
+    if (seen.has(hex)) continue
+    seen.add(hex)
+    ids.push(doc.householdId)
+  }
+  const names = new Map<string, string>()
+  if (ids.length === 0) return names
+  await ensureHouseholdsIndexesOnce(options.client)
+  const households = householdsCollection(options.client)
+  for (const doc of await households.find({ assemblyId, _id: { $in: ids } }).toArray()) {
+    names.set(doc._id.toHexString(), doc.name)
+  }
+  return names
 }
 
 // ── The paginated directory query ───────────────────────────────────────────
@@ -125,7 +175,15 @@ export async function listPeoplePage(
   const docs = await collection
     .find({ assemblyId }, { sort: { joinedAt: -1 }, skip, limit: PEOPLE_PAGE_SIZE })
     .toArray()
-  const rows = docs.map(toRow)
+  // The household join: one indexed households read for the page's distinct
+  // ids (spec 2.2); household-less rows keep 2.1's subline untouched.
+  const householdNames = await householdNamesById(assemblyId, docs, options)
+  const rows = docs.map((doc) =>
+    toRow(
+      doc,
+      doc.householdId === undefined ? undefined : householdNames.get(doc.householdId.toHexString()),
+    ),
+  )
   return {
     rows,
     total,
@@ -193,6 +251,27 @@ export function duplicateMatchMessage(matches: readonly DuplicateMatch[]): strin
   return `Possible duplicate — an existing member already carries this contact: ${named.join('; ')}. Saving anyway keeps both records.`
 }
 
+// ── Household resolution (Story 2.2) ────────────────────────────────────────
+
+/**
+ * Household resolution by canonical name key: exact equality on the
+ * trimmed+lowercased key ({assemblyId, nameKey} — the unique index's shape)
+ * within the current Assembly, so case-insensitive spellings resolve to ONE
+ * household and nothing fuzzy is ever matched (2.1's duplicate doctrine).
+ * Null when the Assembly has no such household — the caller decides
+ * create-vs-reuse. The households indexes are ensured first (DDL outside any
+ * transaction); the client seam keeps this DB-free testable.
+ */
+export async function findHouseholdByNameKey(
+  ctx: AssemblyContext,
+  nameKey: string,
+  options: PeopleQueryOptions = {},
+): Promise<HouseholdDocument | null> {
+  const assemblyId = requireScopedAssemblyId(ctx)
+  await ensureHouseholdsIndexesOnce(options.client)
+  return householdsCollection(options.client).findOne({ assemblyId, nameKey })
+}
+
 // ── Pure range / pagination math (testable helpers) ─────────────────────────
 
 /**
@@ -248,13 +327,17 @@ export function formatJoinedMonYear(joinedAt: string): string {
 }
 
 /**
- * The row subline formula (spec 2.1 Design Notes): `<Status label> · Joined
- * <Mon YYYY>`. "First seen"/"last seen" data arrives with Epic 5 — until then
- * the last-seen column renders "—" honestly (the directory table owns that
- * cell; this is the name column's half).
+ * The row subline formula (spec 2.1 Design Notes, extended by Story 2.2):
+ * `<Status label> · Joined <Mon YYYY>` + ` · <Household>` when the Member
+ * carries one. Appending — never prepending — preserves the handoff's frozen
+ * status-first visible copy ("Member · Joined …"); UJ-1's disambiguation
+ * reads "Member · Joined Mar 2019 · Mensah Family". A household-less Member
+ * keeps 2.1's formula untouched.
  */
-export function personSubline(status: PersonStatus, joinedAt: string): string {
-  return `${statusLabel(status)} · Joined ${formatJoinedMonYear(joinedAt)}`
+export function personSubline(status: PersonStatus, joinedAt: string, householdName?: string): string {
+  const base = `${statusLabel(status)} · Joined ${formatJoinedMonYear(joinedAt)}`
+  if (householdName === undefined || householdName === '') return base
+  return `${base} · ${householdName}`
 }
 
 /**

@@ -7,13 +7,14 @@
 import { ObjectId } from 'mongodb'
 import { describe, expect, it } from 'vitest'
 import type { AssemblyContext } from '@/core/assembly'
-import { PEOPLE_INDEXES } from './repository'
-import type { PersonStatus } from './schemas'
+import { HOUSEHOLDS_INDEXES, PEOPLE_INDEXES } from './repository'
+import { canonicalHouseholdName, type PersonStatus } from './schemas'
 import {
   PEOPLE_PAGE_SIZE,
   duplicateMatchMessage,
   directoryRangeText,
   findDuplicates,
+  findHouseholdByNameKey,
   formatCount,
   formatDirectoryRange,
   formatJoinedMonYear,
@@ -47,6 +48,8 @@ interface SeedPerson {
   phone?: string
   status?: PersonStatus
   joinedAt: string
+  /** Hex of the household this row belongs to (Story 2.2 join seeds). */
+  householdId?: string
 }
 
 interface StoredPerson {
@@ -58,12 +61,34 @@ interface StoredPerson {
   phone?: string
   status: PersonStatus
   joinedAt: string
+  householdId?: ObjectId
+}
+
+interface SeedHousehold {
+  assemblyId: string
+  name: string
+  nameKey: string
+  /** Fixed hex id (defaults to a fresh ObjectId) — lets person seeds point at it. */
+  id?: string
+}
+
+interface StoredHousehold {
+  _id: ObjectId
+  assemblyId: ObjectId
+  name: string
+  nameKey: string
 }
 
 interface QueryFilters {
   assemblyId?: ObjectId
   email?: string
   phone?: string
+}
+
+interface HouseholdFilters {
+  assemblyId?: ObjectId
+  nameKey?: string
+  _id?: { $in?: ObjectId[] }
 }
 
 interface FindOptions {
@@ -75,7 +100,9 @@ interface FindOptions {
 interface FakePeopleWorld {
   client: import('mongodb').MongoClient
   store: StoredPerson[]
+  households: StoredHousehold[]
   filters: QueryFilters[]
+  householdFilters: HouseholdFilters[]
   sorts: Array<Record<string, 1 | -1>>
   skips: number[]
   limits: Array<number | undefined>
@@ -87,12 +114,22 @@ interface FakePeopleWorld {
  * filter's assemblyId (+ the canonical contact fields when present) — the
  * structural scope the directory promises, proven at the query level. The
  * cursor records the sort/skip/limit it was handed and applies them on
- * toArray, the shape listPeoplePage rides.
+ * toArray, the shape listPeoplePage rides. Story 2.2 adds the `households`
+ * store on the same client (collection routed by name): the page join's
+ * `{assemblyId, _id: {$in}}` lookup and the nameKey resolution both match on
+ * the filter's assemblyId first, and every createIndexes spec (both stories'
+ * ensures) is recorded in order.
  */
 function fakePeopleWorld(
   seeds: SeedPerson[],
-  knobs: { createIndexesError?: Error } = {},
+  knobs: { createIndexesError?: Error; households?: SeedHousehold[] } = {},
 ): FakePeopleWorld {
+  const householdStore: StoredHousehold[] = (knobs.households ?? []).map((seed) => ({
+    _id: seed.id === undefined ? new ObjectId() : new ObjectId(seed.id),
+    assemblyId: new ObjectId(seed.assemblyId),
+    name: seed.name,
+    nameKey: seed.nameKey,
+  }))
   const store: StoredPerson[] = seeds.map((seed) => ({
     _id: new ObjectId(),
     assemblyId: new ObjectId(seed.assemblyId),
@@ -102,8 +139,10 @@ function fakePeopleWorld(
     phone: seed.phone,
     status: seed.status ?? 'visitor',
     joinedAt: seed.joinedAt,
+    householdId: seed.householdId === undefined ? undefined : new ObjectId(seed.householdId),
   }))
   const filters: QueryFilters[] = []
+  const householdFilters: HouseholdFilters[] = []
   const sorts: Array<Record<string, 1 | -1>> = []
   const skips: number[] = []
   const limits: Array<number | undefined> = []
@@ -156,13 +195,52 @@ function fakePeopleWorld(
     }),
   }
 
+  const householdsMatches = (doc: StoredHousehold, filter: HouseholdFilters): boolean => {
+    if (filter.assemblyId !== undefined && !doc.assemblyId.equals(filter.assemblyId)) {
+      return false
+    }
+    if (filter.nameKey !== undefined && doc.nameKey !== filter.nameKey) return false
+    if (filter._id?.$in !== undefined && !filter._id.$in.some((id) => id.equals(doc._id))) {
+      return false
+    }
+    return true
+  }
+
+  const householdsCollection = {
+    createIndexes: async (specs: unknown) => {
+      indexSpecs.push(specs)
+      if (knobs.createIndexesError !== undefined) {
+        throw knobs.createIndexesError
+      }
+    },
+    find: (filter: HouseholdFilters) => ({
+      toArray: async () => {
+        householdFilters.push(filter)
+        return householdStore.filter((doc) => householdsMatches(doc, filter))
+      },
+    }),
+    findOne: async (filter: HouseholdFilters) =>
+      householdStore.find((doc) => householdsMatches(doc, filter)) ?? null,
+  }
+
   const client = {
     db: () => ({
-      collection: () => peopleCollection,
+      collection: (name: string) =>
+        name === 'households' ? householdsCollection : peopleCollection,
     }),
   } as unknown as import('mongodb').MongoClient
 
-  return { client, store, filters, sorts, skips, limits, indexSpecs }
+  return {
+    client,
+    store,
+    households: householdStore,
+    filters,
+    householdFilters,
+    sorts,
+    skips,
+    limits,
+    indexSpecs,
+  }
 }
 
 function joinedAtDaysAgo(days: number): string {
@@ -215,12 +293,25 @@ describe('pure math — parsePageParam', () => {
 })
 
 describe('pure helpers — the row subline and the avatar initials', () => {
-  it('the subline formula is "<Status label> · Joined <Mon YYYY>"', () => {
+  it('the subline formula is "<Status label> · Joined <Mon YYYY>" (+ household appended)', () => {
     expect(personSubline('member', '2019-03-14T00:00:00.000Z')).toBe('Member · Joined Mar 2019')
     expect(personSubline('visitor', '2026-12-01T00:00:00.000Z')).toBe(
       'New Visitor · Joined Dec 2026',
     )
     expect(personSubline('inactive', '2026-06-14T00:00:00.000Z')).toBe('Inactive · Joined Jun 2026')
+    // Story 2.2: the household APPENDS after the frozen status-first copy
+    // (UJ-1's disambiguation); prepending would break the handoff's visible
+    // "Member · Joined …" line.
+    expect(personSubline('member', '2019-03-14T00:00:00.000Z', 'Mensah Family')).toBe(
+      'Member · Joined Mar 2019 · Mensah Family',
+    )
+    // Absence (undefined AND empty string) keeps 2.1's formula untouched.
+    expect(personSubline('member', '2019-03-14T00:00:00.000Z', '')).toBe(
+      'Member · Joined Mar 2019',
+    )
+    expect(personSubline('visitor', '2026-12-01T00:00:00.000Z', undefined)).toBe(
+      'New Visitor · Joined Dec 2026',
+    )
   })
 
   it('an unparseable joinedAt renders "—" rather than a wrong month', () => {
@@ -418,6 +509,105 @@ describe('matrix row "Exact duplicate" — findDuplicates', () => {
     expect(Object.keys(filter)).toEqual(['assemblyId', 'email'])
     expect(filter.assemblyId?.toHexString()).toBe(ASSEMBLY_A)
     expect(filter.email).toBe('ama@x.com')
+  })
+})
+
+describe('matrix row "Directory join" — listPeoplePage household names (Story 2.2)', () => {
+  const FAMILY = '507f1f77bcf86cd799439021'
+
+  it('one indexed lookup maps the page\'s distinct householdIds; household-less rows keep no segment', async () => {
+    const world = fakePeopleWorld(
+      [
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Akosua',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(10),
+          householdId: FAMILY,
+        },
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Kofi',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(5),
+          householdId: FAMILY,
+        },
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Ama',
+          lastName: 'Boateng',
+          status: 'visitor',
+          joinedAt: joinedAtDaysAgo(1),
+        },
+      ],
+      {
+        households: [
+          { assemblyId: ASSEMBLY_A, name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY },
+        ],
+      },
+    )
+    const view = await listPeoplePage(CTX_A, { client: world.client })
+    const akosua = view.rows.find((row) => row.firstName === 'Akosua')
+    const ama = view.rows.find((row) => row.firstName === 'Ama')
+    expect(akosua?.householdName).toBe('Mensah Family')
+    expect(view.rows.find((row) => row.firstName === 'Kofi')?.householdName).toBe('Mensah Family')
+    // Household-less rows get no subline segment — the field stays absent.
+    expect(ama?.householdName).toBeUndefined()
+    // ONE households read for the page's DISTINCT ids (two rows, one family).
+    expect(world.householdFilters).toHaveLength(1)
+    expect(world.householdFilters[0]!._id?.$in).toHaveLength(1)
+    expect(world.householdFilters[0]!.assemblyId?.toHexString()).toBe(ASSEMBLY_A)
+    // The join reads through the households ensure (DDL outside transactions).
+    expect(world.indexSpecs).toEqual([PEOPLE_INDEXES, HOUSEHOLDS_INDEXES])
+  })
+
+  it('a page with no households reads nothing — no households DDL, no find', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(10),
+      },
+    ])
+    const view = await listPeoplePage(CTX_A, { client: world.client })
+    expect(view.rows[0]!.householdName).toBeUndefined()
+    expect(world.householdFilters).toEqual([])
+    expect(world.indexSpecs).toEqual([PEOPLE_INDEXES])
+  })
+})
+
+describe('household resolution — findHouseholdByNameKey (Story 2.2)', () => {
+  it('canonical key resolves the Assembly\'s household, case-insensitively', async () => {
+    const world = fakePeopleWorld([], {
+      households: [
+        { assemblyId: ASSEMBLY_A, name: 'Mensah Family', nameKey: 'mensah family' },
+      ],
+    })
+    const found = await findHouseholdByNameKey(
+      CTX_A,
+      canonicalHouseholdName('  MENSAH FAMILY '),
+      { client: world.client },
+    )
+    expect(found?.name).toBe('Mensah Family')
+    expect(found?.assemblyId.toHexString()).toBe(ASSEMBLY_A)
+  })
+
+  it("the lookup is scoped: another Assembly's household is not found, and a missing name is null", async () => {
+    const world = fakePeopleWorld([], {
+      households: [
+        { assemblyId: ASSEMBLY_B, name: 'Asare Family', nameKey: 'asare family' },
+      ],
+    })
+    expect(await findHouseholdByNameKey(CTX_A, 'asare family', { client: world.client })).toBeNull()
+    expect(
+      await findHouseholdByNameKey(CTX_B, canonicalHouseholdName('ASARE FAMILY'), {
+        client: world.client,
+      }),
+    ).not.toBeNull()
   })
 })
 
