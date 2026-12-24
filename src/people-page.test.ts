@@ -188,6 +188,33 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup.match(/rounded-pill/g)?.length).toBe(1)
   })
 
+  it('row anchors carry the person id + the ENCODED directory href as ?back= (Story 2.5)', async () => {
+    // The whole-row target (the PNG's row click): ONE stretched anchor per row
+    // (the name cell's ::after over the relative tr) + the PNG's right-edge
+    // chevron cell, aria-hidden.
+    holder.listPeoplePage.mockResolvedValue(
+      view({ total: 60, page: 2, pageCount: 3, range: { from: 26, to: 50 } }),
+    )
+    const markup = await renderDirectoryAsync({ q: 'osa', page: '2' })
+    expect(markup.match(/after:absolute after:inset-0/g)?.length).toBe(2)
+    // The stretched anchor's load-bearing HALF: each BODY row's <tr> carries
+    // `relative` — after:absolute after:inset-0 resolves against IT. Drop
+    // the token and every pin here stays green while each row's hit area
+    // resolves against the wrong containing block (the wrong row's profile,
+    // or a dead zone). The thead row carries no `relative` (2 body rows).
+    const relativeRows = markup.match(/<tr\b[^>]*class="[^"]*\brelative\b[^"]*"/g) ?? []
+    expect(relativeRows).toHaveLength(2)
+    expect(markup).toContain('<span aria-hidden="true" class="text-ink-400">›</span>')
+    // The back param is the directory href ENCODED verbatim (filters + page
+    // intact — FR-8's restoration contract; peopleBackHref validates it).
+    expect(markup).toContain(
+      'href="/people/507f1f77bcf86cd799439021?back=%2Fpeople%3Fq%3Dosa%26page%3D2"',
+    )
+    expect(markup).toContain(
+      'href="/people/507f1f77bcf86cd799439022?back=%2Fpeople%3Fq%3Dosa%26page%3D2"',
+    )
+  })
+
   it('the chips half of FR-13 is wired: one summary yields BOTH a pill entry and a chip option', () => {
     // The page's summaries→props mapping (buildTagJoin, the pure helper the
     // page renders from): deleting the tagOptions.push half would leave every

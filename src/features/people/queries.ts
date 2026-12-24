@@ -15,6 +15,11 @@
 // find so total/range/pageCount never desync from the rows, and the pure
 // buildDirectoryHref every href (pagination, toolbar options, Clear) rides.
 //
+// Story 2.5 adds the profile's read half (spec 2.5 Code Map): getPersonProfile —
+// ONE Assembly-scoped findOne (the factory's {_id, assemblyId} shape) plus the
+// household join and the household-mates-excluding-self name-only chips — and
+// the pure peopleBackHref open-redirect guard every "< People" href rides.
+//
 // Scoping doctrine: every read here is Assembly-scoped IN THE QUERY ITSELF —
 // the filter's first field is always the context's assemblyId, exactly the
 // factory's structural scope (a wrong-Assembly record is simply not found,
@@ -104,6 +109,39 @@ export interface DirectoryPageView {
 export interface DuplicateMatch {
   person: PersonRow
   matchedOn: 'email' | 'phone'
+}
+
+/**
+ * One household chip (Story 2.5, Recorded Decision: chips are NAME-ONLY — the
+ * handoff PNG's "(husband)" / "(son, 9)" suffixes would need relationship + age
+ * data that exists nowhere). `id` keys the chip: a mate's person id, or the
+ * household id on the sole-member fallback chip (householdMates below).
+ */
+export interface HouseholdMateView {
+  id: string
+  /** Display name ("First Last"), never a relationship/age suffix. */
+  name: string
+}
+
+/**
+ * The person-360 read (Story 2.5): the directory row shape (ids stringified,
+ * AD-13) plus the household-mate chips the header card renders. Null is the
+ * honest "not found" — a malformed id, a missing id or another Assembly's id
+ * all resolve here, never a throw (the profile route's not-found card).
+ */
+export interface PersonProfileView {
+  person: PersonRow
+  /**
+   * Household-mates EXCLUDING the Member, name-only (a real indexed read on
+   * {assemblyId, householdId}, sorted firstName→lastName so the chips' order
+   * is deterministic). Empty when the Member has no household; when the
+   * household has no OTHER member the set falls back to a single
+   * household-name chip — but the fallback RIDES the resolved household
+   * name: an unresolvable household doc (an orphan householdId — unreachable
+   * via v1's UI, assign validates existence and no household delete exists)
+   * leaves the chips row honestly absent.
+   */
+  householdMates: HouseholdMateView[]
 }
 
 export interface PeopleQueryOptions {
@@ -269,6 +307,22 @@ export function buildDirectoryHref(
   if (next.joined !== undefined) params.push(`joined=${next.joined}`)
   if (patch.page !== undefined && patch.page > 1) params.push(`page=${patch.page}`)
   return params.length === 0 ? '/people' : `/people?${params.join('&')}`
+}
+
+/**
+ * The "< People" back href (Story 2.5 Always): the profile's restoration link
+ * rides the encoded directory href the row link carried (`?back=`), and this
+ * PURE validator is the open-redirect guard — ONLY a /people-prefixed RELATIVE
+ * href survives; anything else (absolute URLs, protocol-relative "//…", other
+ * paths, garbage) falls back to the plain directory. A single leading '/' is
+ * same-origin by definition, so the prefix check alone cannot produce an
+ * off-origin Location; arrays take the first value (the searchParams shape).
+ */
+export function peopleBackHref(back: string | string[] | undefined): string {
+  const raw = Array.isArray(back) ? back[0] : back
+  if (raw === undefined || raw === '') return '/people'
+  if (!raw.startsWith('/people')) return '/people'
+  return raw
 }
 
 /**
@@ -551,6 +605,62 @@ export async function findHouseholdByNameKey(
   const assemblyId = requireScopedAssemblyId(ctx)
   await ensureHouseholdsIndexesOnce(options.client)
   return householdsCollection(options.client).findOne({ assemblyId, nameKey })
+}
+
+// ── The person-360 read (Story 2.5) ─────────────────────────────────────────
+
+/**
+ * The profile's single scoped read: the factory's findById shape —
+ * `{_id, assemblyId}` — so a wrong-Assembly id is a plain not-found (the scope
+ * is in the query itself, never a post-filter), and a malformed id never
+ * reaches the driver at all. Null for malformed/missing/foreign ids: the route
+ * renders its honest role="alert" not-found card from that, never a 500 and
+ * never notFound(). A hit joins the household name (the page's indexed
+ * householdId→name join, fed a ONE-document array) and reads the
+ * household-mates-excluding-self chips (Recorded Decision: name-only, the
+ * {assemblyId, householdId} index backs the read; a sole member's empty set
+ * falls back to a single household-name chip).
+ */
+export async function getPersonProfile(
+  ctx: AssemblyContext,
+  personId: string,
+  options: PeopleQueryOptions = {},
+): Promise<PersonProfileView | null> {
+  const assemblyId = requireScopedAssemblyId(ctx)
+  // Malformed ids are not-found HERE, not a RepositoryError: the profile's
+  // honest card owns every not-found shape (the route never throws on them).
+  const objectId = objectIdFromHexString(personId)
+  if (objectId === null) return null
+  await ensurePeopleIndexesOnce(options.client)
+  const doc = await peopleCollection(options.client).findOne({ _id: objectId, assemblyId })
+  if (doc === null) return null
+  const householdNames = await householdNamesById(assemblyId, [doc], options)
+  const householdName =
+    doc.householdId === undefined
+      ? undefined
+      : householdNames.get(doc.householdId.toHexString())
+  let householdMates: HouseholdMateView[] = []
+  if (doc.householdId !== undefined) {
+    // Deterministic chip order: Mongo's natural order is not a contract, so
+    // the read sorts explicitly (firstName → lastName) — the fake's cursor
+    // honors .sort() the same way (queries.test.ts's chained-cursor seam).
+    const members = await peopleCollection(options.client)
+      .find({ assemblyId, householdId: doc.householdId })
+      .sort({ firstName: 1, lastName: 1 })
+      .toArray()
+    householdMates = members
+      .filter((member) => !member._id.equals(doc._id))
+      .map((member) => ({
+        id: member._id.toHexString(),
+        name: `${member.firstName} ${member.lastName}`,
+      }))
+    if (householdMates.length === 0 && householdName !== undefined && householdName !== '') {
+      // Recorded Decision fallback: the Member is the household's only member,
+      // so the chips row carries the household itself instead of nothing.
+      householdMates = [{ id: doc.householdId.toHexString(), name: householdName }]
+    }
+  }
+  return { person: toRow(doc, householdName), householdMates }
 }
 
 // ── Pure range / pagination math (testable helpers) ─────────────────────────

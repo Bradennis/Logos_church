@@ -25,6 +25,7 @@ import type { TagPillView } from '@/features/people/components/directory-table'
 import { DirectoryTable } from '@/features/people/components/directory-table'
 import { DirectoryToolbar } from '@/features/people/components/directory-toolbar'
 import {
+  buildDirectoryHref,
   directoryRangeText,
   formatCount,
   listPeoplePage,
@@ -157,6 +158,9 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
         rangeText={directoryRangeText(view)}
         filters={filters}
         tagPillsByTagId={tagPillsByTagId}
+        // Story 2.5: the href the rows' ?back= carries — the SAME builder the
+        // pagination rides, so "< People" restores filters + page verbatim.
+        directoryHref={buildDirectoryHref(filters, { page: view.page })}
       />
     </>
   )

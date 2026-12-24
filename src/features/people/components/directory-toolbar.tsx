@@ -18,6 +18,7 @@
 // one would fake data; the pill is honestly disabled with the honest reason
 // in its title. The handoff's "Email People" / "Export" buttons are NOT
 // rendered: no story owns them yet and dead buttons are banned (spec Always).
+import Link from 'next/link'
 import {
   buildDirectoryHref,
   hasActiveDirectoryFilters,
@@ -242,11 +243,16 @@ export function DirectoryToolbar({ filters, tags }: DirectoryToolbarProps) {
       />
 
       {/* Clear: /people — a real link while anything is filtered, honestly
-          inactive when the register is already full. */}
+          inactive when the register is already full. Story 2.5: a <Link> per
+          @next/next/no-html-link-for-pages — the new /people/[id] route's
+          regex (a lazy dynamic segment) also matches the normalized '/people/'
+          parent path, so this literal-href anchor had to become a Link (same
+          rendered markup). The dropdown options stay plain <a>s on purpose:
+          links-as-options with expression hrefs, which the rule skips. */}
       {clearActive ? (
-        <a href="/people" className={CLEAR_CLASS}>
+        <Link href="/people" className={CLEAR_CLASS}>
           Clear
-        </a>
+        </Link>
       ) : (
         <span aria-disabled="true" className={CLEAR_INACTIVE_CLASS}>
           Clear

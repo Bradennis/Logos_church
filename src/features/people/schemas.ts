@@ -236,3 +236,16 @@ export function canonicalHouseholdName(value: string): string {
 // the ErrorCode enum is a totality-pinned list this story must not touch.
 export const ADD_PERSON_SESSION_REFUSAL = 'Sign in as a staff user to add a member.'
 export const ASSIGN_HOUSEHOLD_SESSION_REFUSAL = 'Sign in as a staff user to assign a household.'
+// Story 2.5 — the profile's tag-assign surface (join the TAG_NOT_FOUND_REFUSAL
+// 2.3 pattern: named non-field refusals in the copy-constants home, so the
+// action and its pins cannot disagree).
+export const ASSIGN_PERSON_TAGS_SESSION_REFUSAL = 'Sign in as a staff user to assign tags.'
+
+/**
+ * The profile write's not-found refusal: the id is malformed, missing or
+ * another Assembly's (the factory's {_id, assemblyId} scope makes the last two
+ * indistinguishable) — the same honest shape the profile route's not-found
+ * card renders, named here for the action's frozen ActionResult arm.
+ */
+export const PERSON_NOT_FOUND_REFUSAL =
+  'That member no longer exists in this Assembly — the record may have been removed.'

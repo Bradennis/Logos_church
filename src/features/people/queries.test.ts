@@ -22,11 +22,13 @@ import {
   formatCount,
   formatDirectoryRange,
   formatJoinedMonYear,
+  getPersonProfile,
   hasActiveDirectoryFilters,
   joinedAtWindow,
   listPeoplePage,
   parseDirectoryFilters,
   parsePageParam,
+  peopleBackHref,
   personInitials,
   personSubline,
   searchRegExp,
@@ -101,6 +103,10 @@ interface QueryFilters {
   status?: string
   tagIds?: { $in?: ObjectId[] }
   joinedAt?: { $gte?: string; $lt?: string }
+  // Story 2.5's profile read (getPersonProfile): the factory's findById
+  // filter {_id, assemblyId} and the household-mates read's householdId.
+  _id?: ObjectId
+  householdId?: ObjectId
 }
 
 interface HouseholdFilters {
@@ -115,6 +121,17 @@ interface FindOptions {
   sort?: Record<string, 1 | -1>
   skip?: number
   limit?: number
+}
+
+/**
+ * The chained cursor the fake's find() hands back (Story 2.5): the real
+ * FindCursor's .sort() chain — the mates read's deterministic chip order
+ * rides it. The teach-the-fake discipline (the aggregate pin's precedent):
+ * an untaught cursor method would TypeError, never pass silently.
+ */
+interface FakeCursor {
+  sort: (spec: Record<string, 1 | -1>) => FakeCursor
+  toArray: () => Promise<StoredPerson[]>
 }
 
 interface FakePeopleWorld {
@@ -185,6 +202,10 @@ function fakePeopleWorld(
     'status',
     'tagIds',
     'joinedAt',
+    // Story 2.5's profile read: the factory's {_id, assemblyId} findOne and
+    // the household-mates read's householdId equality.
+    '_id',
+    'householdId',
   ])
   const HANDLED_BRANCH_KEYS = new Set(['firstName', 'lastName', 'phone', 'householdId'])
 
@@ -228,6 +249,13 @@ function fakePeopleWorld(
     if (filter.assemblyId !== undefined && !doc.assemblyId.equals(filter.assemblyId)) {
       return false
     }
+    // Story 2.5's profile read: the factory's {_id, assemblyId} scope and the
+    // household-mates read's householdId equality (exact, like Mongo's).
+    if (filter._id !== undefined && !doc._id.equals(filter._id)) return false
+    if (filter.householdId !== undefined) {
+      if (doc.householdId === undefined) return false
+      if (!doc.householdId.equals(filter.householdId)) return false
+    }
     if (filter.email !== undefined && doc.email !== filter.email) return false
     if (filter.phone !== undefined && doc.phone !== filter.phone) return false
     if (filter.$or !== undefined && !filter.$or.some((branch) => branchMatches(doc, branch))) {
@@ -260,29 +288,53 @@ function fakePeopleWorld(
       filters.push(filter)
       return store.filter((doc) => matches(doc, filter)).length
     },
-    find: (filter: QueryFilters, options: FindOptions = {}) => ({
-      toArray: async () => {
-        filters.push(filter)
-        sorts.push(options.sort ?? {})
-        skips.push(options.skip ?? 0)
-        limits.push(options.limit)
-        let rows = store.filter((doc) => matches(doc, filter))
-        const sortEntry = Object.entries(options.sort ?? {})[0]
-        if (sortEntry !== undefined) {
-          const [key, direction] = sortEntry
-          rows = [...rows].sort((a, b) => {
-            const left = a[key as keyof StoredPerson] as string
-            const right = b[key as keyof StoredPerson] as string
-            if (left === right) return 0
-            const ascending = left < right ? -1 : 1
-            return direction === -1 ? -ascending : ascending
-          })
-        }
-        rows = rows.slice(options.skip ?? 0)
-        if (options.limit !== undefined) rows = rows.slice(0, options.limit)
-        return rows
-      },
-    }),
+    find: (filter: QueryFilters, options: FindOptions = {}): FakeCursor => {
+      // Story 2.5: the chained .sort() (the mates read's deterministic chip
+      // order) — the spec rides to toArray, which applies it; the options
+      // form (listPeoplePage's sort/skip/limit) keeps working unchanged.
+      let sort = options.sort
+      const cursor: FakeCursor = {
+        sort: (spec) => {
+          sort = spec
+          return cursor
+        },
+        toArray: async () => {
+          filters.push(filter)
+          sorts.push(sort ?? {})
+          skips.push(options.skip ?? 0)
+          limits.push(options.limit)
+          let rows = store.filter((doc) => matches(doc, filter))
+          // Multi-key comparator: every sort entry in order (the mates read
+          // sorts {firstName: 1, lastName: 1}); the fields compared are
+          // strings (joinedAt is a UTC ISO instant — string order is the
+          // window's order, as before).
+          const entries = Object.entries(sort ?? {})
+          if (entries.length > 0) {
+            rows = [...rows].sort((a, b) => {
+              for (const [key, direction] of entries) {
+                const left = a[key as keyof StoredPerson] as string
+                const right = b[key as keyof StoredPerson] as string
+                if (left === right) continue
+                const ascending = left < right ? -1 : 1
+                return direction === -1 ? -ascending : ascending
+              }
+              return 0
+            })
+          }
+          rows = rows.slice(options.skip ?? 0)
+          if (options.limit !== undefined) rows = rows.slice(0, options.limit)
+          return rows
+        },
+      }
+      return cursor
+    },
+    // Story 2.5's profile read: the scoped findOne rides the SAME matches()
+    // discipline (unhandled filter keys throw, the honest-throw doctrine) and
+    // records its filter like every other read, so the pins read the scope.
+    findOne: async (filter: QueryFilters) => {
+      filters.push(filter)
+      return store.find((doc) => matches(doc, filter)) ?? null
+    },
     // The Story 2.3 counts aggregation: emulates the pinned pipeline
     // ($match assemblyId → $unwind tagIds → $group _id:tagIds) over the
     // store, so tagMemberCounts reads a real shape off one world.
@@ -1261,5 +1313,177 @@ describe('the warn-not-block copy — duplicateMatchMessage', () => {
     expect(message).toContain('Member')
     expect(message).toContain('ama@x.com')
     expect(message).toContain('Possible duplicate')
+  })
+})
+
+describe('person 360 — getPersonProfile (Story 2.5)', () => {
+  const FAMILY = '507f1f77bcf86cd799439021'
+
+  it('the scoped read is the factory\'s {_id, assemblyId} findOne; foreign and malformed ids are null', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+      {
+        assemblyId: ASSEMBLY_B,
+        firstName: 'Esi',
+        lastName: 'Asare',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+    ])
+    const ama = world.store[0]!
+    const profile = await getPersonProfile(CTX_A, ama._id.toHexString(), { client: world.client })
+    expect(profile?.person.id).toBe(ama._id.toHexString())
+    expect(profile?.person.firstName).toBe('Ama')
+    expect(profile?.householdMates).toEqual([])
+    // The read's filter is EXACTLY the factory's shape — scope included.
+    const filter = world.filters[world.filters.length - 1]!
+    expect(Object.keys(filter)).toEqual(['_id', 'assemblyId'])
+    // Another Assembly's id: the scope is in the query, so a plain not-found.
+    expect(
+      await getPersonProfile(CTX_B, ama._id.toHexString(), { client: world.client }),
+    ).toBeNull()
+    // Malformed / empty ids never reach the driver at all (no read recorded).
+    const before = world.filters.length
+    expect(await getPersonProfile(CTX_A, 'notanid', { client: world.client })).toBeNull()
+    expect(await getPersonProfile(CTX_A, '', { client: world.client })).toBeNull()
+    expect(world.filters).toHaveLength(before)
+  })
+
+  it('mates exclude self AND other Assemblies\' sharers, sort deterministically and stay name-only; a sole member falls back to the household chip', async () => {
+    const world = fakePeopleWorld(
+      [
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Kofi',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(3),
+          householdId: FAMILY,
+        },
+        // Seed order is NON-alphabetical (Samuel BEFORE Akosua): the
+        // insertion-order result would lead with Samuel — the sorted pin
+        // below proves the read's .sort({firstName, lastName}) applied (the
+        // fake's natural order is insertion order; Mongo's is no contract).
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Samuel',
+          lastName: 'Osei-Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(1),
+          householdId: FAMILY,
+        },
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Akosua',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(2),
+          householdId: FAMILY,
+        },
+        // A DIFFERENT Assembly's person carrying FAMILY's householdId: the
+        // mates read's assemblyId scoping must keep them out of the chips
+        // (a cross-Assembly doc sharing a householdId would otherwise
+        // render as a household chip).
+        {
+          assemblyId: ASSEMBLY_B,
+          firstName: 'Efua',
+          lastName: 'Asare',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(1),
+          householdId: FAMILY,
+        },
+      ],
+      {
+        households: [
+          { assemblyId: ASSEMBLY_A, name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY },
+        ],
+      },
+    )
+    const kofi = world.store[0]!
+    const profile = await getPersonProfile(CTX_A, kofi._id.toHexString(), { client: world.client })
+    expect(profile?.person.householdName).toBe('Mensah Family')
+    // Mates EXCLUDE self, and the chips are name-only (the Recorded Decision:
+    // the PNG's relationship/age suffixes would need data that exists
+    // nowhere). Sorted firstName→lastName: Akosua leads despite Samuel's
+    // earlier seed position — the sort's proof.
+    expect(profile?.householdMates).toEqual([
+      { id: world.store[2]!._id.toHexString(), name: 'Akosua Mensah' },
+      { id: world.store[1]!._id.toHexString(), name: 'Samuel Osei-Mensah' },
+    ])
+    // The ASSEMBLY_B sharer's exclusion, asserted via the RESULT (the
+    // Object.keys(filter) shape pin above holds only for a household-less
+    // person: with a household, the mates find records LAST).
+    expect(profile?.householdMates.map((mate) => mate.name)).not.toContain('Efua Asare')
+    // A household with no OTHER member: the single household-name chip.
+    const sole = fakePeopleWorld(
+      [
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Solo',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(1),
+          householdId: FAMILY,
+        },
+      ],
+      {
+        households: [
+          { assemblyId: ASSEMBLY_A, name: 'Mensah Family', nameKey: 'mensah family', id: FAMILY },
+        ],
+      },
+    )
+    const soleProfile = await getPersonProfile(
+      CTX_A,
+      sole.store[0]!._id.toHexString(),
+      { client: sole.client },
+    )
+    expect(soleProfile?.householdMates).toEqual([{ id: FAMILY, name: 'Mensah Family' }])
+    // No household at all → no chips, no household segment.
+    const alone = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Alone',
+        lastName: 'Register',
+        status: 'visitor',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+    ])
+    const aloneProfile = await getPersonProfile(
+      CTX_A,
+      alone.store[0]!._id.toHexString(),
+      { client: alone.client },
+    )
+    expect(aloneProfile?.householdMates).toEqual([])
+    expect(aloneProfile?.person.householdName).toBeUndefined()
+    // A household-less profile reads no households and no mates.
+    expect(alone.householdFilters).toEqual([])
+  })
+})
+
+describe('the back-href guard — peopleBackHref (Story 2.5 FR-8)', () => {
+  it('a /people-prefixed relative href rides verbatim (filters + page intact)', () => {
+    expect(peopleBackHref('/people')).toBe('/people')
+    expect(peopleBackHref('/people?q=osa&page=2')).toBe('/people?q=osa&page=2')
+    expect(peopleBackHref('/people?tag=507f1f77bcf86cd799439041')).toBe(
+      '/people?tag=507f1f77bcf86cd799439041',
+    )
+  })
+
+  it('crafted or foreign shapes fall back to /people (the open-redirect guard)', () => {
+    expect(peopleBackHref('https://evil.example')).toBe('/people')
+    expect(peopleBackHref('http://evil.example/people')).toBe('/people')
+    expect(peopleBackHref('//evil.example')).toBe('/people')
+    expect(peopleBackHref('/tags')).toBe('/people')
+    expect(peopleBackHref('people')).toBe('/people')
+    expect(peopleBackHref('')).toBe('/people')
+    expect(peopleBackHref(undefined)).toBe('/people')
+    // Arrays take the first value (the searchParams shape).
+    expect(peopleBackHref(['/people?q=osa', '/people?q=other'])).toBe('/people?q=osa')
   })
 })

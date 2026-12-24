@@ -94,8 +94,13 @@ vi.mock('@/core/assembly', async (importOriginal) => {
 vi.mock('next/headers', () => ({ headers: holder.headers }))
 vi.mock('next/cache', () => ({ revalidatePath: holder.revalidatePath }))
 
-const { addPersonAction, assignHouseholdAction } = await import('./actions')
-const { ADD_PERSON_SESSION_REFUSAL, ASSIGN_HOUSEHOLD_SESSION_REFUSAL } = await import('./schemas')
+const { addPersonAction, assignHouseholdAction, assignPersonTagsAction } = await import('./actions')
+const {
+  ADD_PERSON_SESSION_REFUSAL,
+  ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
+  ASSIGN_PERSON_TAGS_SESSION_REFUSAL,
+  PERSON_NOT_FOUND_REFUSAL,
+} = await import('./schemas')
 
 function fakeWorld(
   seeds: StoredPerson[] = [],
@@ -118,6 +123,10 @@ function fakeWorld(
     status: seed.status,
     joinedAt: seed.joinedAt,
     householdId: seed.householdId,
+    // Story 2.5: the seed's tag set must survive into the stored doc — the
+    // profile write's before-snapshot reads it from here (the mapping is the
+    // fake's field whitelist; a dropped field is a silently empty snapshot).
+    tagIds: seed.tagIds,
   }))
   const households: StoredHousehold[] = (knobs.households ?? []).map((seed) => ({
     _id: seed.id === undefined ? new ObjectId() : new ObjectId(seed.id),
@@ -938,5 +947,123 @@ describe('Story 2.3 — the Add Person chips ride person.create', () => {
     const result = await addPersonAction(null, formWith(VALID))
     expect(result.ok).toBe(true)
     expect(holder.world!.people[0]?.tagIds).toBeUndefined()
+  })
+})
+
+describe('Story 2.5 — assignPersonTagsAction REPLACES tagIds through person.tag.assign', () => {
+  const PERSON = '507f1f77bcf86cd799439044'
+  const TAG_A = '507f1f77bcf86cd799439041'
+  const TAG_B = '507f1f77bcf86cd799439042'
+  const TAG_C = '507f1f77bcf86cd799439043'
+
+  it('the save replaces the tag set, audited person.tag.assign with before/after snapshots', async () => {
+    holder.world = fakeWorld([
+      seedPerson({ _id: new ObjectId(PERSON), tagIds: [new ObjectId(TAG_A)] }),
+    ])
+    const result = await assignPersonTagsAction(PERSON, [TAG_B, TAG_B])
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.id).toBe(PERSON)
+
+    // tagIds REPLACED (not appended): A left, B arrived — deduped first.
+    expect(holder.world!.people[0]?.tagIds?.map((id) => id.toHexString())).toEqual([TAG_B])
+
+    // The audit row: the factory's updateById snapshot pair, actor = staff.
+    const assign = holder.world!.auditRows.find(
+      (row) => row['action'] === 'person.tag.assign',
+    )
+    expect(assign).toBeDefined()
+    expect(assign!['actor']).toBe(STAFF_ID)
+    expect(assign!['entity']).toEqual({
+      collection: 'people',
+      assemblyId: ASSEMBLY_HEX,
+      docId: PERSON,
+    })
+    const before = assign!['before'] as Record<string, unknown>
+    const after = assign!['after'] as Record<string, unknown>
+    expect(before['tagIds']).toEqual([TAG_A])
+    expect(after['tagIds']).toEqual([TAG_B])
+    expect(after['firstName']).toBe('Ama')
+
+    // BOTH surfaces revalidate — and only after the guarded write.
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+    expect(holder.revalidatePath).toHaveBeenCalledWith(`/people/${PERSON}`)
+  })
+
+  it('saving with nothing selected clears the set (an empty list is a real change)', async () => {
+    holder.world = fakeWorld([
+      seedPerson({ _id: new ObjectId(PERSON), tagIds: [new ObjectId(TAG_A)] }),
+    ])
+    const result = await assignPersonTagsAction(PERSON, [])
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people[0]?.tagIds).toEqual([])
+    expect(holder.revalidatePath).toHaveBeenCalledWith('/people')
+    expect(holder.revalidatePath).toHaveBeenCalledWith(`/people/${PERSON}`)
+  })
+
+  it('garbage chip ids stay inert — dropped at save, never a refusal', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignPersonTagsAction(PERSON, ['not-an-id', TAG_A, TAG_A])
+    expect(result.ok).toBe(true)
+    expect(holder.world!.people[0]?.tagIds?.map((id) => id.toHexString())).toEqual([TAG_A])
+  })
+
+  it('the assign fail-closes on a missing session, named and writeless', async () => {
+    holder.getSession.mockResolvedValue(null)
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignPersonTagsAction(PERSON, [TAG_A])
+    expect(result).toEqual({ ok: false, error: { session: ASSIGN_PERSON_TAGS_SESSION_REFUSAL } })
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a missing or malformed person id is the named not-found refusal — no write, no revalidate', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const missing = await assignPersonTagsAction('507f1f77bcf86cd799439099', [TAG_A])
+    expect(missing).toEqual({ ok: false, error: { server: PERSON_NOT_FOUND_REFUSAL } })
+    const malformed = await assignPersonTagsAction('notanid', [TAG_A])
+    expect(malformed).toEqual({ ok: false, error: { server: PERSON_NOT_FOUND_REFUSAL } })
+    expect(holder.world!.people[0]?.tagIds).toBeUndefined()
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it("matrix row \"Assembly unseeded\": the resolver's AssemblyError becomes a named refusal, no write", async () => {
+    holder.resolveAssemblyContext.mockRejectedValue(
+      new AssemblyError(
+        'ASSEMBLY_ID "X" does not match any assembly — seed one with `pnpm seed:assembly --name <name> --code <CODE>`.',
+      ),
+    )
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await assignPersonTagsAction(PERSON, [TAG_A])
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect(result.error.assembly).toContain('pnpm seed:assembly')
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('matrix row "DB failure": a Mongo failure resolves the named refusal — the promise never rejects', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })], {
+      createIndexesError: new Error('connection refused'),
+    })
+    const result = await assignPersonTagsAction(PERSON, [TAG_A])
+    // The frozen ActionResult contract: RESOLVES with a named non-field
+    // refusal; a rejection here is the exact regression this pins.
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    // The action's named refusal copy (a 'use server' file exports only
+    // async functions + types, so the test pins the literal string).
+    expect(result.error.server).toBe(
+      'The directory database could not complete the tag assignment — please try again.',
+    )
+    expect(holder.world!.people[0]?.tagIds).toBeUndefined()
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
   })
 })

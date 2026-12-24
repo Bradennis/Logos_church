@@ -10,8 +10,11 @@
 //   - tag pills in the TAGS column    → LIVE with Story 2.3: the person's
 //     tagIds resolve against the app layer's tag-summary join (pills render
 //     from row.tagIds + tagPillsByTagId; unresolvable ids render nothing);
-//   - row chevron + row click → profile → Story 2.5 (omitted — a row here is
-//     plain data, never a dead link);
+//   - row chevron + row click → profile → LIVE with Story 2.5: one anchor per
+//     row (the name cell) whose ::after stretches over the whole row gives
+//     whole-row click in zero JS (the PNG's right-edge "›" cell renders
+//     aria-hidden); the href carries the person id plus the ENCODED directory
+//     href as ?back= (peopleBackHref validates it on the profile).
 //   - filter toolbar / search field   → LIVE with Story 2.4: the page mounts
 //     directory-toolbar above this table; the pagination hrefs below carry
 //     the filter set as a prop and swap only `page` (buildDirectoryHref).
@@ -83,6 +86,12 @@ export interface DirectoryTableProps {
    * renders nothing (inert — the I/O matrix's "Garbage/unresolvable ids" row).
    */
   tagPillsByTagId: Record<string, TagPillView>
+  /**
+   * The directory href the rows' profile links carry as their encoded ?back=
+   * (Story 2.5): buildDirectoryHref(filters, {page}) — the very href the
+   * pagination rides — so "< People" restores the reader's filters and page.
+   */
+  directoryHref: string
 }
 
 export function DirectoryTable({
@@ -93,8 +102,13 @@ export function DirectoryTable({
   rangeText,
   filters,
   tagPillsByTagId,
+  directoryHref,
 }: DirectoryTableProps) {
   const filteredEmpty = hasActiveDirectoryFilters(filters) && total === 0
+  // Story 2.5: the row's profile href — the id plus the ENCODED directory href
+  // (?back=), validated by peopleBackHref on the profile route.
+  const profileHref = (personId: string) =>
+    `/people/${personId}?back=${encodeURIComponent(directoryHref)}`
   return (
     <section className="mt-6">
       {rows.length === 0 ? (
@@ -139,6 +153,13 @@ export function DirectoryTable({
                 <th className={CELL_CLASS} scope="col">
                   Last seen
                 </th>
+                {/* Story 2.5: the PNG's right-edge chevron column — no visible
+                    header in the handoff, so the header carries an sr-only name
+                    (every cell gets a th) while the chevron cell itself is
+                    aria-hidden decoration (the row anchor names the link). */}
+                <th className={CELL_CLASS} scope="col">
+                  <span className="sr-only">Open profile</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -147,7 +168,7 @@ export function DirectoryTable({
                 return (
                   <tr
                     key={row.id}
-                    className={index % 2 === 0 ? ROW_CARD_CLASS : ROW_PAGE_CLASS}
+                    className={`${index % 2 === 0 ? ROW_CARD_CLASS : ROW_PAGE_CLASS} relative`}
                   >
                     <td className={BODY_CELL_CLASS}>
                       <div className="flex items-center gap-3">
@@ -158,9 +179,16 @@ export function DirectoryTable({
                           {initials ?? ''}
                         </span>
                         <span>
-                          <span className={NAME_CLASS}>
+                          {/* Story 2.5: ONE anchor per row (the name cell); its
+                              ::after stretches over the whole row (the tr is
+                              the positioned ancestor) so the ENTIRE row is the
+                              target in zero JS — the PNG's row click. */}
+                          <Link
+                            href={profileHref(row.id)}
+                            className={`${NAME_CLASS} after:absolute after:inset-0`}
+                          >
                             {row.firstName} {row.lastName}
-                          </span>
+                          </Link>
                           <span className={SUBLIME_CLASS}>
                             {personSubline(row.status, row.joinedAt, row.householdName)}
                           </span>
@@ -186,6 +214,14 @@ export function DirectoryTable({
                     </td>
                     {/* Honest until Epic 5's attendance data exists. */}
                     <td className={`${BODY_CELL_CLASS} ${MUTED_CLASS}`}>—</td>
+                    {/* Story 2.5: the PNG's right-edge chevron — pure
+                        decoration (the row anchor is the only link), so the
+                        glyph is aria-hidden. */}
+                    <td className={`${BODY_CELL_CLASS} text-right`}>
+                      <span aria-hidden="true" className="text-ink-400">
+                        ›
+                      </span>
+                    </td>
                   </tr>
                 )
               })}

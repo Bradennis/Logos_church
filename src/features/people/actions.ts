@@ -37,6 +37,12 @@
 // via the factory's updateById) that ships DB-free here and awaits Story 2.5's
 // profile mount (2.2 invents no move UI: the frozen handoff has none).
 //
+// Story 2.5 mounts the profile and adds `assignPersonTagsAction` (spec 2.5):
+// the Add-tag overlay's single audited write — tagIds REPLACED through the
+// factory's updateById stamped `person.tag.assign`, the named
+// PERSON_NOT_FOUND_REFUSAL for a malformed/missing/foreign id, and BOTH
+// revalidations (/people AND /people/<id>) outside the DB guard.
+//
 // A 'use server' file may export ONLY async functions (plus types): the copy
 // constants live in schemas.ts and the duplicate copy in queries.ts, so the
 // exported surface stays legal.
@@ -67,6 +73,8 @@ import {
 import {
   ADD_PERSON_SESSION_REFUSAL,
   ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
+  ASSIGN_PERSON_TAGS_SESSION_REFUSAL,
+  PERSON_NOT_FOUND_REFUSAL,
   canonicalEmail,
   canonicalHouseholdName,
   canonicalPhone,
@@ -365,4 +373,89 @@ export async function assignHouseholdAction(
   }
   revalidatePath('/people')
   return ok({ id: personId })
+}
+
+/** The tag-assign surface's result shape: success carries the person's id. */
+export type AssignPersonTagsResult = ActionResult<{ id: string }>
+
+// The profile tag-assign's twin refusal (spec 2.5): same guard contract — a
+// MongoDB failure at the pre-read/update RESOLVES with this named non-field
+// refusal; the action never rejects on the directory DB.
+const ASSIGN_PERSON_TAGS_DB_REFUSAL =
+  'The directory database could not complete the tag assignment — please try again.'
+
+/**
+ * The profile's tag-assign write (Story 2.5 I/O matrix "Add tag save"): the
+ * overlay's chip selection REPLACES the person's tagIds through the factory's
+ * updateById, audited `person.tag.assign` with before/after snapshots in ONE
+ * transaction, actor = the Staff User id. Same gate spine as the household
+ * move:
+ *   1. session fail-closed — named refusal, no write;
+ *   2. the id shape gate — a malformed personId is the honest not-found
+ *      (PERSON_NOT_FOUND_REFUSAL), never a driver error; the tagIds ride
+ *      normalizeTagIdInputs (24-hex, deduped, capped — the chips' bound, the
+ *      2.3 save path's contract), garbage inert;
+ *   3. Assembly context — AssemblyError becomes its named refusal;
+ *   4. the guarded write: a scoped pre-read (the factory's findById shape)
+ *      turns missing/foreign ids into the named not-found refusal BEFORE the
+ *      update, and updateById's own not-found abort backs it inside the
+ *      transaction; any DB failure resolves the named refusal — the promise
+ *      never rejects (the frozen ActionResult contract).
+ * Then BOTH revalidations sit OUTSIDE the guard: the directory's pills and tag
+ * counts AND the profile's own pills (/people + /people/<id>).
+ */
+export async function assignPersonTagsAction(
+  personId: string,
+  tagIds: readonly string[],
+): Promise<AssignPersonTagsResult> {
+  const requestHeaders = await headers().catch(() => undefined)
+  if (requestHeaders === undefined) {
+    return err({ session: ASSIGN_PERSON_TAGS_SESSION_REFUSAL })
+  }
+  const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
+  const actor = session?.user?.id
+  if (typeof actor !== 'string' || actor.length === 0) {
+    return err({ session: ASSIGN_PERSON_TAGS_SESSION_REFUSAL })
+  }
+
+  // 2. The id shape gate + the chips' normalization (the 2.3 save path's
+  //    bound: 24-hex canonical, deduped, capped; garbage inert, never a
+  //    refusal — existence validation stays the ports epic's).
+  const objectId = objectIdFromHexString(personId)
+  if (objectId === null) return err({ server: PERSON_NOT_FOUND_REFUSAL })
+  const ids: ObjectId[] = []
+  for (const hex of normalizeTagIdInputs(tagIds)) {
+    const tagObjectId = objectIdFromHexString(hex)
+    if (tagObjectId !== null) ids.push(tagObjectId)
+  }
+
+  let context
+  try {
+    context = await resolveAssemblyContext()
+  } catch (error) {
+    if (error instanceof AssemblyError) {
+      // The message already carries the seed command — honest and actionable.
+      return err({ assembly: error.message })
+    }
+    throw error
+  }
+
+  try {
+    // DDL never sits inside a transaction — the ensure runs OUTSIDE mutate().
+    await ensurePeopleIndexesOnce()
+    const repository = peopleRepository()
+    // The named not-found: missing OR another Assembly's id (the factory's
+    // {_id, assemblyId} scope makes them indistinguishable by design).
+    const existing = await repository.findById(context, personId)
+    if (existing === null) return err({ server: PERSON_NOT_FOUND_REFUSAL })
+    await repository.updateById(context, actor, 'person.tag.assign', personId, { tagIds: ids })
+  } catch {
+    return err({ server: ASSIGN_PERSON_TAGS_DB_REFUSAL })
+  }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as an assign refusal. BOTH surfaces
+  // revalidate: the directory's pills/tag counts and the profile's own pills.
+  revalidatePath('/people')
+  revalidatePath(`/people/${objectId.toHexString()}`)
+  return ok({ id: objectId.toHexString() })
 }
