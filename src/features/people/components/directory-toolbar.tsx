@@ -90,8 +90,18 @@ function FilterDropdown({
   options: Array<{ key: string; label: string; href: string; selected: boolean }>
 }) {
   return (
-    <details className={DETAILS_CLASS}>
-      <summary className={active ? PILL_ACTIVE_CLASS : SUMMARY_CLASS}>
+    // name="filters" turns the three dropdowns into ONE native accordion —
+    // mutual exclusivity with zero JS (the spec's Never rule bars client
+    // JS). Accepted zero-JS tradeoff (review): an open panel dismisses on
+    // Escape or by activating another option — no outside-click close, which
+    // would need client JS.
+    <details className={DETAILS_CLASS} name="filters">
+      {/* The active state rides color AND aria: a dimension with a selection
+          announces itself as current, not just as filled. */}
+      <summary
+        aria-current={active ? 'true' : undefined}
+        className={active ? PILL_ACTIVE_CLASS : SUMMARY_CLASS}
+      >
         {label} ▾
       </summary>
       <div className={MENU_CLASS}>
@@ -138,15 +148,19 @@ export function DirectoryToolbar({ filters, tags }: DirectoryToolbarProps) {
           aria-label="Search people"
           className={SEARCH_INPUT_CLASS}
         />
-        <button type="submit" aria-label="Search people" className={SEARCH_SUBMIT_CLASS}>
+        {/* The submit button carries its OWN accessible name — sharing the
+            input's name would make AT hear "Search people" twice. */}
+        <button type="submit" aria-label="Search people submit" className={SEARCH_SUBMIT_CLASS}>
           🔍
         </button>
       </form>
 
       {/* Members: the one-tap toggle for status=member (Recorded Decision) —
-          a plain pill link, no dropdown behind it. */}
+          a plain pill link, no dropdown behind it. The active state rides
+          color AND aria-current, not color alone (review). */}
       <a
         href={buildDirectoryHref(filters, { status: membersActive ? undefined : 'member' })}
+        aria-current={membersActive ? 'true' : undefined}
         className={membersActive ? PILL_ACTIVE_CLASS : PILL_CLASS}
       >
         Members
@@ -174,11 +188,16 @@ export function DirectoryToolbar({ filters, tags }: DirectoryToolbarProps) {
       ) : null}
 
       {/* Age: inert per the Recorded Decision — no birthDate data exists; the
-          honest affordance is a disabled pill saying so. */}
+          honest affordance is a disabled pill saying so. The reason rides
+          title AND the accessible name (review): AT often does not expose
+          title on disabled controls, while the name is always announced;
+          the label keeps the visible "Age" text so label-in-name stays
+          compliant. */}
       <button
         type="button"
         disabled
         title="No age data yet"
+        aria-label="Age: No age data yet"
         className={PILL_DISABLED_CLASS}
       >
         Age ▾

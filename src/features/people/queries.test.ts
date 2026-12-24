@@ -173,18 +173,43 @@ function fakePeopleWorld(
   const indexSpecs: unknown[] = []
   const aggregates: unknown[][] = []
 
+  // Review hardening (2.3's actions-fake precedent: unknown collections
+  // throw): the fake THROWS on filter keys it does not handle — a typo'd key
+  // in buildPeopleFilter would otherwise match every document here and keep
+  // its pins green while production silently dropped the dimension.
+  const HANDLED_FILTER_KEYS = new Set([
+    'assemblyId',
+    'email',
+    'phone',
+    '$or',
+    'status',
+    'tagIds',
+    'joinedAt',
+  ])
+  const HANDLED_BRANCH_KEYS = new Set(['firstName', 'lastName', 'phone', 'householdId'])
+
   // Story 2.4: one $or branch — a regex condition tests the string field
   // literally (absent fields never match); the householdId branch tests the
   // $in membership. Mirrors buildPeopleFilter's branch shapes.
   const branchMatches = (doc: StoredPerson, branch: Record<string, unknown>): boolean => {
     for (const [key, condition] of Object.entries(branch)) {
+      if (!HANDLED_BRANCH_KEYS.has(key)) {
+        throw new Error(
+          `fakePeopleWorld received an unhandled $or branch key "${key}" — teach the fake or fix buildPeopleFilter.`,
+        )
+      }
       if (condition instanceof RegExp) {
         const value = doc[key as 'firstName' | 'lastName' | 'phone']
         if (typeof value !== 'string' || !condition.test(value)) return false
         continue
       }
       if (key === 'householdId') {
-        const ids = (condition as { $in?: ObjectId[] }).$in ?? []
+        const ids = (condition as { $in?: ObjectId[] }).$in
+        if (ids === undefined) {
+          throw new Error(
+            'fakePeopleWorld: the householdId branch only handles {$in} — teach the fake or fix buildPeopleFilter.',
+          )
+        }
         if (doc.householdId === undefined) return false
         if (!ids.some((id) => id.equals(doc.householdId))) return false
       }
@@ -193,6 +218,13 @@ function fakePeopleWorld(
   }
 
   const matches = (doc: StoredPerson, filter: QueryFilters): boolean => {
+    for (const key of Object.keys(filter)) {
+      if (!HANDLED_FILTER_KEYS.has(key)) {
+        throw new Error(
+          `fakePeopleWorld received an unhandled people filter key "${key}" — teach the fake or fix buildPeopleFilter.`,
+        )
+      }
+    }
     if (filter.assemblyId !== undefined && !doc.assemblyId.equals(filter.assemblyId)) {
       return false
     }
@@ -587,6 +619,24 @@ describe('matrix rows — directory filters (Story 2.4)', () => {
     expect(world.householdFilters[0]!.name).toEqual(new RegExp('osei', 'i'))
     // The count filter and the find filter never desync.
     expect(world.filters[1]).toEqual(world.filters[0])
+  })
+
+  it('an unfiltered read never issues the households name query (no q → no branch)', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+    ])
+    await listPeoplePage(CTX_A, { client: world.client })
+    // No q → the household-name branch never runs; the row carries no
+    // householdId, so the 2.2 join reads nothing either — the households
+    // store stays untouched (listPeoplePage's "no q → no households read",
+    // pinned: an unfiltered read leaves world.householdFilters empty).
+    expect(world.householdFilters).toEqual([])
   })
 
   it('phone substring search: q=0244 rides the phone branch of the $or', async () => {

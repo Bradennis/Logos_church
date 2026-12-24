@@ -2,7 +2,7 @@
 title: 'Filters, search pill and result counts'
 type: 'feature'
 created: '12-24-2026'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
@@ -91,6 +91,27 @@ baseline_commit: 'bfe6bef91081407df2cd0d7258d8d4e055cba820'
 ## Spec Change Log
 
 ## Review Triage Log
+
+Round 1 (2026-12-24) — 18 findings: Blind Hunter 15, Edge Case Hunter 2, Verification Gap 1 (pre-verified as filed). Verdicts: 5 false, 3 low rejected, 10 patched in 10 groups; 0 defers, 0 loopbacks (`review_loop_iteration` stays 0).
+
+- **BH-1** (spec `in-review` vs tracker `in-progress` disagree): **false** — the house pattern syncs sprint-status at the review-round commit (2.2's and 2.3's review commits set `review` in exactly that commit); `in-progress` is the correct interim state mid-review (2.3's BH-13 refutation); this story's review commit sets it. No lasting bad outcome.
+- **EC-2** (same tracker-stage claim): **false** — same refutation as BH-1; grouped with it at routing.
+- **BH-2** (the now-focusable pill keeps `focus:outline-none` with no replacement): **medium → patch G1** — the readOnly+tabindex removal put the input in the tab order while PILL_CLASS still kills the outline: keyboard focus is invisible (WCAG 2.4.7); 2.3's G4 patched the same defect class on the chips with existing token ring classes.
+- **BH-3** (the global pill silently drops active filters): **low → patch G5** — real: the top-nav form carries no hidden inputs, so submitting from a filtered /people resets scope; the spec's stacking bullet is scoped to the toolbar form only and a global reset is defensible, but the decision is neither recorded nor pinned. Fix = comment + a pin that the pill form carries no hidden inputs.
+- **BH-4** (Members toggle / dropdown summaries are active in color only): **medium → patch G2** — the anchor and `<summary>` carry no aria-pressed/aria-current; a screen-reader user cannot read the toggle state off the control itself (the option rows have aria-current; the state-bearing controls do not).
+- **BH-5** (the Age pill's honest reason rides `title` alone): **low → patch G6** — disabled controls' titles are often not exposed to AT, so "No age data yet" is unreachable aurally; the task text said "title/aria" and the aria half is missing.
+- **BH-6** (unbounded household `$in`, no projection): **low, rejected** — at v1 scale the array is bounded by household count (hundreds, not 5k) and a broad `q` is crafted; the only fix that bounds the array invents a cap no spec names, and the proposed projection addresses per-doc payload, not the claimed array size.
+- **BH-7** ("No q → no households read" is asserted nowhere): **medium → patch G4** — the comment claims the skip but no test observes it; an always-read regression ships green as one extra Assembly-scoped households read per directory request (2.3's G5–G9 pin class).
+- **BH-8** (the Tags dropdown could offer dead tags): **false** — listTagSummaries (tags/queries.ts:153-158) routes through listLiveTags, which filters `deletedAt: { $exists: false }` (:90) — the same mechanism that makes 2.3's pills and counts vanish for deleted tags; the dropdown cannot carry a dead vocabulary entry.
+- **BH-9** (input and 🔍 submit share `aria-label="Search people"`): **low → patch G7** — AT hears the same name twice for two distinct controls; the submit button needs its own accessible name. (The "one vocabulary" half is false: the handoff PNG mandates "Search…" in the nav pill and "Search people..." in the toolbar respectively.)
+- **BH-10** (the fake matcher silently passes unknown filter keys): **low → patch G8** — branchMatches (and `matches`) ignore unhandled keys, so a typo'd key in buildPeopleFilter would match every document in the fake and its pins stay green wrongly; 2.3's G13 patched the same fake-hygiene class (the actions fake throws on unknown collections).
+- **BH-11** (brittle attribute-order regex pin): **low, rejected** — a brittle pin fails loudly at gate time and never silently ships a bad state; that is the pin doing its job; restructuring adds helper complexity for developer friction only.
+- **BH-12** (five `<details>` can all stay open and cover the table): **low → patch G9** — with zero client JS the menus stack; the native `name` attribute gives mutual exclusivity for free; Escape/outside-click dismissal stays an accepted zero-JS tradeoff (client JS is barred by the spec's Never) and is commented as such.
+- **BH-13** (clock-boundary flakiness in the window seeds): **false** — the load-bearing seeds sit 20–170 days outside the 30d window; only the year-window test is ms-sensitive, and only if a run straddles the Jan 1 00:00:00.000 UTC boundary between seed and window computation (sub-millisecond per run). Not a realistic flake source.
+- **BH-14** (the zero-state Clear link bypasses buildDirectoryHref): **false** — the spec's own Always bullet defines Clear's target as `/people`; the builder's empty-patch output is byte-identical (`buildDirectoryHref({}) === '/people'`), so no divergence path exists; the hardcoded href IS the spec's shape.
+- **BH-15** (nothing pins hidden-input absence): **low → patch G10** — the toolbar test pins active dimensions' hidden inputs but no test pins that inactive ones emit none; a stray always-rendered hidden input would silently carry a dead dimension.
+- **EC-1** (a selected tag id missing from the vocabulary has no row to toggle it off): **low, rejected** — the path requires a crafted/stale URL carrying a since-deleted tag id; Clear is the escape; the fix invents a new dropdown row plus honest copy for a dead vocabulary entry — beyond a direct correction.
+- **VG-1** (the Joined/Status "All" option hrefs are asserted nowhere): **medium → patch G3** — pre-verified as filed: swapping the rows' patch arg to `{}` (or dropping the rows) regresses a specified per-dimension clear affordance to a no-op with all 541 pins and every gate green; the builder-level pin tests buildDirectoryHref, not the rows' wiring.
 
 ## Design Notes
 

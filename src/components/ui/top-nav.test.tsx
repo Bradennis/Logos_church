@@ -110,6 +110,14 @@ describe('TopNav render', () => {
     // The frozen static-field attributes are GONE: the pill is interactive.
     expect(tag).not.toContain('readOnly')
     expect(tag).not.toContain('tabindex')
+    // Review fix: the interactive pill keeps focus:outline-none but replaces
+    // it with a token focus-visible ring (2.3's G4 precedent, no new hex).
+    expect(tag).toContain('focus-visible:ring-2')
+    expect(tag).toContain('focus-visible:ring-indigo-200')
+    // Review decision pin: the global pill carries NO hidden inputs —
+    // submitting it resets the filter scope by design (the toolbar's search
+    // form stacks q over the active filters; the pill does not).
+    expect(markup).not.toContain('type="hidden"')
   })
 
   it('renders the session initials in the avatar', () => {

@@ -62,23 +62,44 @@ describe('DirectoryToolbar render (Story 2.4)', () => {
   })
 
   it('option hrefs carry and stack the active params', () => {
-    const filters: PeopleFilters = { q: 'osa', status: 'member' }
+    const filters: PeopleFilters = { q: 'osa', status: 'member', joined: '30d' }
     const markup = render(filters)
     const anchors = anchorsOf(markup)
+    // Selected option rows render with a ✓ prefix, so match by inclusion.
     const hrefOf = (text: string): string => {
-      const match = anchors.find((anchor) => anchor.text.trim() === text)
+      const match = anchors.find((anchor) => anchor.text.includes(text))
       expect(match, `option ${text} must render`).toBeTruthy()
       return match?.href ?? ''
     }
-    // Status dropdown: picking Inactive stacks over q + the Members status?
-    // No — status is ONE param: Inactive REPLACES member (same dimension).
-    expect(hrefOf('Inactive')).toBe('/people?q=osa&status=inactive')
+    // Status dropdown: picking Inactive stacks over q + joined? No — status
+    // is ONE param: Inactive REPLACES member (same dimension), joined rides.
+    expect(hrefOf('Inactive')).toBe('/people?q=osa&status=inactive&joined=30d')
     // Joined stacks over both.
     expect(hrefOf('Last 30 days')).toBe('/people?q=osa&status=member&joined=30d')
-    // Members toggle: status=member is ACTIVE, so the toggle clears it.
-    expect(hrefOf('Members')).toBe('/people?q=osa')
+    // Members toggle: status=member is ACTIVE, so the toggle clears it and
+    // keeps q + joined.
+    expect(hrefOf('Members')).toBe('/people?q=osa&joined=30d')
+    // The per-dimension "All" rows clear EXACTLY their own dimension, in DOM
+    // order (the Joined dropdown precedes Status): Joined's All keeps q +
+    // status, Status's All keeps q + joined.
+    const allRows = anchors.filter((anchor) => anchor.text.trim() === 'All')
+    expect(allRows.map((anchor) => anchor.href)).toEqual([
+      '/people?q=osa&status=member',
+      '/people?q=osa&joined=30d',
+    ])
     // Clear is /people.
     expect(anchors.find((anchor) => anchor.text.trim() === 'Clear')?.href).toBe('/people')
+  })
+
+  it('inactive dimensions emit no hidden inputs in the search form', () => {
+    const markup = render({ q: 'osa' })
+    expect(markup).toContain('name="q"')
+    // Only the ACTIVE dimension's hidden input rides the form — an inactive
+    // one would silently re-apply a filter the user never chose.
+    expect(markup).not.toContain('name="status"')
+    expect(markup).not.toContain('name="tag"')
+    expect(markup).not.toContain('name="joined"')
+    expect(markup).not.toContain('type="hidden"')
   })
 
   it('the Members pill shows the active state and toggles back off', () => {
@@ -114,6 +135,9 @@ describe('DirectoryToolbar render (Story 2.4)', () => {
     const pill = markup.match(/<button\b[^>]*disabled[^>]*>[^<]*<\/button>/)?.[0] ?? ''
     expect(pill).toContain('Age')
     expect(pill).toContain('title="No age data yet"')
+    // The reason ALSO rides the accessible name (AT often skips title on
+    // disabled controls), and the label keeps the visible "Age" text.
+    expect(pill).toContain('aria-label="Age: No age data yet"')
     expect(pill).toContain('opacity-40')
   })
 

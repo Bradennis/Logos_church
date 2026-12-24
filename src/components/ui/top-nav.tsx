@@ -26,8 +26,12 @@ const RIGHT_CLASS = 'ml-auto flex items-center gap-4'
 // people feature parses the param). Enter submits; an empty submit lands on
 // the full register (the parse defaults empty q). The token class is frozen
 // (e2e/search-pill-css.spec.ts pins bg-search-pill in the built CSS).
+// Review fix: the pill is in the tab order now, so focus:outline-none needs a
+// replacement indicator — a token focus-visible ring (2.3's G4 precedent: the
+// indigo-200 ring class the modals already use, no new hex; on the dark bar it
+// is the visible contrast token).
 const PILL_CLASS =
-  'h-9 w-52 rounded-control bg-search-pill px-3 text-sm text-white placeholder:text-indigo-200 focus:outline-none'
+  'h-9 w-52 rounded-control bg-search-pill px-3 text-sm text-white placeholder:text-indigo-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200'
 const AVATAR_BASE_CLASS =
   'flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white'
 // Avatar bg read from the PNG: the circle matches the indigo family — reuse
@@ -60,6 +64,11 @@ export function TopNav({ initials }: { initials: string | null }) {
           })}
         </nav>
         <div className={RIGHT_CLASS}>
+          {/* Recorded decision (spec 2.4 review): the global pill RESETS
+              scope — it carries no hidden inputs, so submitting it from a
+              filtered /people drops the active filters and lands on the full
+              register. The directory toolbar's search form stacks q over the
+              active filters instead; two forms, two contracts, by design. */}
           <form action="/people" method="get">
             <input
               type="search"
