@@ -11,6 +11,7 @@ import { HOUSEHOLDS_INDEXES, PEOPLE_INDEXES } from './repository'
 import { canonicalHouseholdName, type PersonStatus } from './schemas'
 import {
   PEOPLE_PAGE_SIZE,
+  countPeople,
   duplicateMatchMessage,
   directoryRangeText,
   findDuplicates,
@@ -758,6 +759,42 @@ describe('matrix row "Live counts" — tagMemberCounts (Story 2.3)', () => {
     ])
     const counts = await tagMemberCounts(CTX_A, { client: fake.client })
     expect(counts.size).toBe(0)
+  })
+})
+
+describe('countPeople — the register size is Assembly-scoped (Story 2.3)', () => {
+  // The /tags header subtitle's "M people": the fake's countDocuments
+  // enforces the filter's assemblyId (structural scope, AD-4), so dropping
+  // the filter in production would leak a cross-Assembly count here — the
+  // tags page stubs the module, so this is the ONLY execution of countPeople
+  // in the suite.
+  it("counts ONLY the context Assembly's people", async () => {
+    const fake = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: '2026-01-10T00:00:00.000Z',
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Kofi',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: '2026-02-10T00:00:00.000Z',
+      },
+      {
+        // Another Assembly's register must never ride A's count.
+        assemblyId: ASSEMBLY_B,
+        firstName: 'Esi',
+        lastName: 'Asare',
+        status: 'member',
+        joinedAt: '2026-03-10T00:00:00.000Z',
+      },
+    ])
+    expect(await countPeople(CTX_A, { client: fake.client })).toBe(2)
+    expect(await countPeople(CTX_B, { client: fake.client })).toBe(1)
   })
 })
 

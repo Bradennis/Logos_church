@@ -276,6 +276,17 @@ describe('normalizeTagIdInputs — the crafted-POST bound (Story 2.3)', () => {
     expect(normalizeTagIdInputs([HEX_A, HEX_B, HEX_A])).toEqual([HEX_A, HEX_B])
   })
 
+  it("canonicalizes case: an upper+lowercase pair of the SAME id stores ONCE (lowercase)", () => {
+    // OBJECT_ID_PATTERN accepts A-F — without canonicalization BOTH forms
+    // survive the seen check and the tag stores twice, so tagMemberCounts
+    // would double-count the person. The canonical (lowercase) hex is stored.
+    const upper = '507F1F77BCF86CD799439031'
+    const lower = '507f1f77bcf86cd799439031'
+    expect(normalizeTagIdInputs([upper, lower])).toEqual([lower])
+    expect(normalizeTagIdInputs([lower, upper])).toEqual([lower])
+    expect(normalizeTagIdInputs([upper])).toEqual([lower])
+  })
+
   it('caps at TAG_ID_CAP (50) after filtering and deduping', () => {
     const many = Array.from({ length: 80 }, (_, index) =>
       index.toString(16).padStart(24, '0'),

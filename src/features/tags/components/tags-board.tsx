@@ -64,9 +64,12 @@ export function TagsBoard({ folders, tags, totalTags, totalPeople }: TagsBoardPr
         <div className={HEADER_LEFT_CLASS}>
           <h1 className={HEADER_TITLE_CLASS}>Tags</h1>
           {/* The handoff's subtitle ("214 tags · 2,384 people"): live tags ·
-              register size, through the pure thousands separator. */}
+              register size, through the pure thousands separator — and
+              conditionally pluralized (the tagFolderReferencedRefusal
+              precedent): "1 tag · 1 person", never "1 tags" / "1 people". */}
           <span className={HEADER_COUNT_CLASS}>
-            {formatCount(totalTags)} tags · {formatCount(totalPeople)} people
+            {formatCount(totalTags)} {totalTags === 1 ? 'tag' : 'tags'} ·{' '}
+            {formatCount(totalPeople)} {totalPeople === 1 ? 'person' : 'people'}
           </span>
         </div>
         <NewTagTrigger />
@@ -116,9 +119,11 @@ export function TagsBoard({ folders, tags, totalTags, totalPeople }: TagsBoardPr
                     <TagEditTrigger tag={tag} folders={folders} />
                   </div>
                   {/* The live count: one indexed aggregation maps tagId→count
-                      (people/queries.tagMemberCounts) — derived, never stored. */}
+                      (people/queries.tagMemberCounts) — derived, never stored;
+                      conditionally pluralized ("1 person" / "N people"). */}
                   <p className={CARD_COUNT_CLASS}>
-                    {formatCount(tag.memberCount ?? 0)} people
+                    {formatCount(tag.memberCount ?? 0)}{' '}
+                    {(tag.memberCount ?? 0) === 1 ? 'person' : 'people'}
                   </p>
                 </article>
               ))}

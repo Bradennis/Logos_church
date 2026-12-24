@@ -19,6 +19,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssemblyContext } from '@/core/assembly'
 import { AssemblyError } from '@/core/assembly'
 import type { DirectoryPageView } from '@/features/people/queries'
+import {
+  tagChipSelectedClassName,
+  tagPillClassName,
+} from '@/features/tags/components/tag-styles'
 
 const CTX: AssemblyContext = {
   assemblyId: '507f1f77bcf86cd799439011',
@@ -74,7 +78,7 @@ vi.mock('next/link', async () => {
   }
 })
 
-const { default: PeoplePage, PeopleDirectory } = await import(
+const { default: PeoplePage, PeopleDirectory, buildTagJoin } = await import(
   '../app/(shell)/people/page'
 )
 
@@ -182,6 +186,29 @@ describe('/people — the directory page (happy path)', () => {
     const slotCells = markup.split('data-tags-slot').length - 1
     expect(slotCells).toBe(2)
     expect(markup.match(/rounded-pill/g)?.length).toBe(1)
+  })
+
+  it('the chips half of FR-13 is wired: one summary yields BOTH a pill entry and a chip option', () => {
+    // The page's summaries→props mapping (buildTagJoin, the pure helper the
+    // page renders from): deleting the tagOptions.push half would leave every
+    // markup pin above green while the chips could never be toggled — so the
+    // WIRING itself is pinned: one summary → the pill entry (name +
+    // tagPillClassName's classes) AND the option (name +
+    // tagChipSelectedClassName's classes).
+    const join = buildTagJoin([
+      { id: '507f1f77bcf86cd799439031', name: 'Member', color: 'indigo-700' },
+    ])
+    expect(join.tagPillsByTagId['507f1f77bcf86cd799439031']).toEqual({
+      name: 'Member',
+      className: tagPillClassName('indigo-700'),
+    })
+    expect(join.tagOptions).toEqual([
+      {
+        id: '507f1f77bcf86cd799439031',
+        name: 'Member',
+        selectedClassName: tagChipSelectedClassName('indigo-700'),
+      },
+    ])
   })
 
   it('the subline appends the household segment when the row carries one (Story 2.2)', async () => {

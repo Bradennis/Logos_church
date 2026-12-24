@@ -34,7 +34,7 @@ import {
 // the tag vocabulary and its token→class map; the people feature owns tagIds
 // and the pill/chip chrome. Neither imports the other.
 import { tagChipSelectedClassName, tagPillClassName } from '@/features/tags/components/tag-styles'
-import { listTagSummaries } from '@/features/tags/queries'
+import { listTagSummaries, type TagSummary } from '@/features/tags/queries'
 
 const HEADER_TITLE_CLASS = 'text-3xl font-bold text-ink-900'
 const HEADER_COUNT_CLASS = 'text-sm text-ink-600 tabular-nums'
@@ -48,6 +48,40 @@ const FALLBACK_TEXT_CLASS = 'text-base font-semibold text-ink-600'
 
 type PeoplePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+/** The chips/pills join's two prop surfaces, resolved in ONE pass. */
+export interface PeopleTagJoin {
+  /** The directory's pill column: tag id → name + the tags feature's pill classes. */
+  tagPillsByTagId: Record<string, TagPillView>
+  /** The Add Person chips: the selected fill rides each option. */
+  tagOptions: AddPersonTagOption[]
+}
+
+/**
+ * The chips/pills join (Story 2.3), extracted PURE and exported so the wiring
+ * itself is pinned (people-page.test.ts — the FR-13 chips half): ONE live-tag
+ * summary maps to BOTH surfaces — the directory's pill entry (name +
+ * tagPillClassName's classes) and the Add Person chip option (name +
+ * tagChipSelectedClassName's classes). The app layer owns this mapping: the
+ * zone wall forbids either feature from importing the other, and the features
+ * never import this module — the resolved class strings travel as props.
+ */
+export function buildTagJoin(summaries: readonly TagSummary[]): PeopleTagJoin {
+  const tagPillsByTagId: Record<string, TagPillView> = {}
+  const tagOptions: AddPersonTagOption[] = []
+  for (const summary of summaries) {
+    tagPillsByTagId[summary.id] = {
+      name: summary.name,
+      className: tagPillClassName(summary.color),
+    }
+    tagOptions.push({
+      id: summary.id,
+      name: summary.name,
+      selectedClassName: tagChipSelectedClassName(summary.color),
+    })
+  }
+  return { tagPillsByTagId, tagOptions }
 }
 
 /**
@@ -77,22 +111,18 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
     throw error
   }
 
-  const view = await listPeoplePage(context, { page })
-  // The pill/chip join (Story 2.3): ONE read of the LIVE tag summaries maps
-  // every tag id to its name + token classes. Deleted tags are absent here,
-  // so their pills vanish at render; a row's unresolvable id renders nothing
+  // The directory page and the LIVE tag summaries read in PARALLEL (both
+  // depend only on the context — the /tags page parallelizes its four reads
+  // the same way; two sequential round-trips would be one too many).
+  const [view, summaries] = await Promise.all([
+    listPeoplePage(context, { page }),
+    listTagSummaries(context),
+  ])
+  // The pill/chip join (Story 2.3): the PURE mapping above turns the summaries
+  // into both surfaces' props. Deleted tags are absent from the vocabulary, so
+  // their pills vanish at render; a row's unresolvable id renders nothing
   // (inert). Empty vocabulary → no pills and the chips group omitted.
-  const summaries = await listTagSummaries(context)
-  const tagPillsByTagId: Record<string, TagPillView> = {}
-  const tagOptions: AddPersonTagOption[] = []
-  for (const summary of summaries) {
-    tagPillsByTagId[summary.id] = { name: summary.name, className: tagPillClassName(summary.color) }
-    tagOptions.push({
-      id: summary.id,
-      name: summary.name,
-      selectedClassName: tagChipSelectedClassName(summary.color),
-    })
-  }
+  const { tagPillsByTagId, tagOptions } = buildTagJoin(summaries)
 
   return (
     <>

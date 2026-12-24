@@ -138,6 +138,21 @@ describe('/tags — the board (happy path, screen-tags.png)', () => {
     expect(markup.match(/data-tag-edit-trigger/g)?.length).toBe(2)
   })
 
+  it('the counts pluralize honestly at 1 — never "1 tags" / "1 people"', async () => {
+    holder.listTags.mockResolvedValue([
+      { id: TAG_A, name: 'Member', color: 'indigo-700' as const, folderId: null, memberCount: 1 },
+    ])
+    holder.tagMemberCounts.mockResolvedValue(new Map([[TAG_A, 1]]))
+    holder.countPeople.mockResolvedValue(1)
+    const markup = await renderBoardAsync()
+    // The subtitle's "1 tag · 1 person" and the card's "1 person" (the
+    // conditional pluralization — the tagFolderReferencedRefusal precedent).
+    expect(markup).toContain('1 tag · 1 person')
+    expect(markup).toContain('>1 person</p>')
+    expect(markup).not.toContain('1 tags')
+    expect(markup).not.toContain('1 people')
+  })
+
   it('the TAG ACTIONS card renders as static copy (selection behavior is 2.8\'s)', async () => {
     const markup = await renderBoardAsync()
     expect(markup).toContain('Tag actions')
@@ -195,6 +210,11 @@ describe('/tags — structural pins (the spec Never rules + cacheComponents)', (
     expect(source).not.toContain("'use client'")
     expect(source).not.toContain('"use client"')
     expect(source).toContain('<Suspense')
+    // The boundary is marked dynamic (request-time) — the deterministic half
+    // of the dead-URI build gate (people-page.test.ts:281's 'await searchParams'
+    // twin): WITHOUT it Next prerenders the Mongo reads at build time and the
+    // driver's internal clock trips the cacheComponents unstable-value gate.
+    expect(source).toContain('await connection()')
   })
 
   it('the default export is a thin Suspense shell — the boundary is the cacheComponents contract', () => {

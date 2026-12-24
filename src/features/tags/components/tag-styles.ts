@@ -16,14 +16,12 @@ export const TAG_PILL_CHROME_CLASS = 'rounded-pill px-3 py-1 text-xs font-semibo
 /** Chip chrome: the same pill footprint, borderless-when-selected. */
 export const TAG_CHIP_CHROME_CLASS = 'rounded-pill px-3 py-1 text-xs font-semibold'
 
-/**
- * The unselected chip chrome (the people overlay owns rendering, but the
- * chrome copy travels with the map so both surfaces agree): card fill + line
- * border + ink text (Recorded Decisions: "unselected = card fill + line
- * border").
- */
-export const TAG_CHIP_UNSELECTED_CLASS =
-  'rounded-pill border border-line bg-card px-3 py-1 text-xs font-semibold text-ink-900'
+// NOTE on the UNSELECTED chip chrome: it deliberately does NOT live here. The
+// zone wall forbids the people overlay from importing this module, so
+// add-person-modal.tsx owns its own unselected-chrome literal
+// (TAG_CHIP_BASE_CLASS) — the duplication is by design, not drift. The
+// SELECTED-chrome helper below IS consumed: at the app layer, which resolves
+// it into the chips' props (the /people page's tagOptions).
 
 /** The fill class per color key — the picker dots and the fills' source. */
 export const TAG_COLOR_BG_CLASS: Record<TagColor, string> = {

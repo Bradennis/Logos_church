@@ -339,11 +339,15 @@ export function AddPersonOverlay({
                         value={option.id}
                         checked={selected}
                         onChange={() => toggleTag(option.id)}
-                        className="sr-only"
+                        className="peer sr-only"
                         aria-describedby={fieldErrors.tagIds ? 'tagIds-error' : undefined}
                       />
+                      {/* The chip chrome + the keyboard focus indication: the
+                          sr-only checkbox is the focusable peer, so the focus
+                          ring rides the visible span (the ColorPicker dots'
+                          peer-focus-visible pattern — same token classes). */}
                       <span
-                        className={selected ? option.selectedClassName : TAG_CHIP_BASE_CLASS}
+                        className={`${selected ? option.selectedClassName : TAG_CHIP_BASE_CLASS} peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-200 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card`}
                       >
                         {option.name}
                       </span>

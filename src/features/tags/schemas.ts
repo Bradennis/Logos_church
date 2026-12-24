@@ -130,6 +130,37 @@ export const TAG_FOLDER_DELETE_CONFIRM_REFUSAL =
   'Confirm the delete step first before deleting a tag folder.'
 
 /**
+ * The liveness gate's refusal (tag side): the factory's {_id, assemblyId}
+ * filter matches soft-deleted rows too, so update/delete READ the row first —
+ * missing OR deletedAt-stamped is the same named non-field refusal (a second
+ * confirmed delete must not re-stamp deletedAt or commit a duplicate audit
+ * row).
+ */
+export const TAG_NOT_FOUND_REFUSAL =
+  'That tag no longer exists — it may have been deleted already.'
+
+/** The folder twin's liveness refusal (folder delete / folder-id resolution). */
+export const TAG_FOLDER_NOT_FOUND_REFUSAL =
+  'That tag folder no longer exists — it may have been deleted already.'
+
+/**
+ * The edit overlay's folder select: a non-empty submitted id that is not a
+ * valid 24-hex ObjectId — a FIELD refusal (folderId), never a silent null
+ * (the delete paths refuse malformed ids through the factory; the select
+ * refuses them per-field).
+ */
+export const TAG_FOLDER_ID_INVALID_REFUSAL =
+  'The selected folder is not a valid folder id — pick a folder from the list.'
+
+/**
+ * The edit overlay's folder select: the id parses, but resolves to no LIVE
+ * folder in this Assembly (missing, soft-deleted, or another Assembly's —
+ * the factory scopes the read). Field refusal, never a dangling reference.
+ */
+export const TAG_FOLDER_ID_UNRESOLVED_REFUSAL =
+  'The selected folder no longer exists in this Assembly — pick a folder from the list.'
+
+/**
  * The named collision refusal: a tag (or folder) name already lives in this
  * Assembly. Field-keyed on 'name' so the overlay's per-input channel renders
  * it; the unique index's E11000 backstop resolves to this same copy.

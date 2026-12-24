@@ -125,7 +125,7 @@ function ColorPicker({
             />
             <span
               aria-hidden="true"
-              className={`block ${tagDotClassName(color)} peer-checked:ring-2 peer-checked:ring-ink-900 peer-checked:ring-offset-2 peer-checked:ring-offset-card`}
+              className={`block ${tagDotClassName(color)} peer-checked:ring-2 peer-checked:ring-ink-900 peer-checked:ring-offset-2 peer-checked:ring-offset-card peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-200 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card`}
             />
           </label>
         ))}
@@ -266,6 +266,10 @@ export function TagEditOverlay({
 
   const memberCount = tag.memberCount ?? 0
   const peopleWord = memberCount === 1 ? 'person carries' : 'people carry'
+  // The UNARMED warning's participle form — grammatical at 0, 1 and many
+  // alike ("the 0 people carrying it" / "the 1 person carrying it"); the
+  // armed copy keeps its own verb form above ("1 person carries this tag").
+  const carryingWord = memberCount === 1 ? 'person carrying' : 'people carrying'
   return (
     <Modal open onClose={onClose} title="Edit tag" subtitle={tag.name}>
       <form action={formAction} noValidate className="space-y-4">
@@ -311,7 +315,7 @@ export function TagEditOverlay({
         <p className={WARNING_BODY_CLASS}>
           {deleteArmed
             ? `Delete "${tag.name}"? ${formatCount(memberCount)} ${peopleWord} this tag — deleting hides it everywhere and frees the name for reuse.`
-            : `Deleting hides this tag from the ${formatCount(memberCount)} ${peopleWord} it; the name frees for reuse.`}
+            : `Deleting hides this tag from the ${formatCount(memberCount)} ${carryingWord} it; the name frees for reuse.`}
         </p>
         {deleteView.formLevelMessages.length > 0 ? (
           <p role="alert" className={`mt-2 ${FORM_LEVEL_ERROR_CLASS}`}>

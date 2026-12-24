@@ -20,7 +20,7 @@
 // form (honest, and identical for every spelling of the same contact).
 import type { ObjectId } from 'mongodb'
 import { z } from 'zod'
-import { OBJECT_ID_PATTERN } from '@/core/db'
+import { OBJECT_ID_PATTERN, objectIdFromHexString } from '@/core/db'
 import type { DomainDocument } from '@/core/repositories'
 
 // ── Status vocabulary (Recorded Decisions OQ-3) ─────────────────────────────
@@ -114,8 +114,12 @@ export const TAG_ID_CAP = 50
 
 /**
  * The stored tagIds' source of truth: keep 24-hex entries in submission
- * order, deduped, capped — garbage (non-hex, empty) dropped silently. Pure
- * and exported so the action and its pins share one implementation.
+ * order, deduped, capped — garbage (non-hex, empty) dropped silently. Every
+ * accepted entry is CANONICALIZED (objectIdFromHexString → toHexString,
+ * lowercase) BEFORE the seen/cap checks: OBJECT_ID_PATTERN accepts A-F, so an
+ * upper+lowercase pair of the SAME ObjectId would otherwise both survive and
+ * the tag would store twice — tagMemberCounts would double-count the person.
+ * Pure and exported so the action and its pins share one implementation.
  */
 export function normalizeTagIdInputs(raw: readonly string[]): string[] {
   const seen = new Set<string>()
@@ -123,9 +127,12 @@ export function normalizeTagIdInputs(raw: readonly string[]): string[] {
   for (const value of raw) {
     if (typeof value !== 'string') continue
     if (!OBJECT_ID_PATTERN.test(value)) continue
-    if (seen.has(value)) continue
-    seen.add(value)
-    out.push(value)
+    const objectId = objectIdFromHexString(value)
+    if (objectId === null) continue
+    const canonical = objectId.toHexString()
+    if (seen.has(canonical)) continue
+    seen.add(canonical)
+    out.push(canonical)
     if (out.length >= TAG_ID_CAP) break
   }
   return out

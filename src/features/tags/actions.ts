@@ -11,8 +11,14 @@
 //   4. the business gate — name collisions resolve against LIVE tags/folders
 //      (the partial unique index's E11000 is the backstop, resolving to the
 //      SAME named refusal), folder deletes refuse while live tags reference
-//      them, and deletes are confirm-gated (the affected-member warning must
-//      be acknowledged — the I/O matrix's "Warning absent → no delete");
+//      them, deletes are confirm-gated (the affected-member warning must
+//      be acknowledged — the I/O matrix's "Warning absent → no delete"),
+//      and every update/delete READS the row first: the factory's
+//      {_id, assemblyId} filter matches soft-deleted rows too, so a missing
+//      or deletedAt-stamped row is a named refusal — a second confirmed
+//      delete never re-stamps deletedAt or commits a duplicate audit row.
+//      The edit overlay's folderId resolves to a LIVE folder or refuses
+//      per-field (never a silent null, never a dangling reference);
 //   5. persist through the repository — the factory's mutate(): the write and
 //      its audit row commit in ONE transaction, actor = the Staff User id.
 //
@@ -53,7 +59,11 @@ import {
   TAG_DELETE_CONFIRM_REFUSAL,
   TAG_FOLDER_DB_REFUSAL,
   TAG_FOLDER_DELETE_CONFIRM_REFUSAL,
+  TAG_FOLDER_ID_INVALID_REFUSAL,
+  TAG_FOLDER_ID_UNRESOLVED_REFUSAL,
+  TAG_FOLDER_NOT_FOUND_REFUSAL,
   TAG_FOLDER_SESSION_REFUSAL,
+  TAG_NOT_FOUND_REFUSAL,
   TAG_SESSION_REFUSAL,
   canonicalTagName,
   tagColorSchema,
@@ -102,8 +112,12 @@ function fieldErrorsOf(
   return fieldErrors
 }
 
-/** The session gate, shared by every action in this module. */
-async function sessionActor(refusal: string): Promise<string | null> {
+/**
+ * The session gate, shared by every action in this module: the Staff User id
+ * or null. Each caller returns ITS OWN named refusal copy (the tag and folder
+ * surfaces word theirs differently) — the gate itself stays copy-free.
+ */
+async function sessionActor(): Promise<string | null> {
   const requestHeaders = await headers().catch(() => undefined)
   if (requestHeaders === undefined) return null
   const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
@@ -123,7 +137,7 @@ export async function createTagAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_SESSION_REFUSAL })
 
   const parsed = tagSchema.safeParse({
@@ -144,22 +158,26 @@ export async function createTagAction(
 
   const name = parsed.data.name
   const nameKey = canonicalTagName(name)
+  let id: string
   try {
     const existing = await findTagByNameKey(context, nameKey)
     if (existing !== null) return err({ name: tagNameTakenRefusal(name) })
     await ensureTagsIndexesOnce()
-    const id = await tagsRepository().insert(context, actor, 'tag.create', {
+    id = await tagsRepository().insert(context, actor, 'tag.create', {
       name,
       nameKey,
       color: parsed.data.color,
     })
-    revalidatePath('/tags')
-    revalidatePath('/people')
-    return ok({ id })
   } catch (error) {
     if (isDuplicateKeyError(error)) return err({ name: tagNameTakenRefusal(name) })
     return err({ server: TAG_DB_REFUSAL })
   }
+  // Outside the guard (the people actions.ts doctrine, verbatim in intent): a
+  // revalidation failure is Next cache internals, not the directory DB — it
+  // must not masquerade as a save refusal on an already-committed write.
+  revalidatePath('/tags')
+  revalidatePath('/people')
+  return ok({ id })
 }
 
 /**
@@ -167,15 +185,19 @@ export async function createTagAction(
  * with before/after snapshots; pills, chips and cards recolor on the next
  * render (revalidate /tags + /people). A name collision in the Assembly —
  * another LIVE tag already carrying the nameKey — is a named refusal;
- * keeping the tag's OWN nameKey is never a collision. The folder select
+ * keeping the tag's OWN nameKey is never a collision. The target row is READ
+ * first (the factory's {_id, assemblyId} filter matches soft-deleted rows —
+ * updating a deleted tag refuses, it never "succeeds"). The folder select
  * submits '' for "No folder", stored as null (the $set-only factory cannot
- * $unset; render paths treat null and absent alike).
+ * $unset; render paths treat null and absent alike); a non-empty id RESOLVES
+ * against the folder collection (the factory scopes by Assembly) — malformed
+ * or missing/deleted/foreign is a per-field refusal, never a silent null.
  */
 export async function updateTagAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_SESSION_REFUSAL })
 
   const id = formValue(formData, 'id')
@@ -201,43 +223,72 @@ export async function updateTagAction(
   const name = parsed.data.name
   const nameKey = canonicalTagName(name)
   const folderRaw = formValue(formData, 'folderId')
-  const folderId: ObjectId | null =
-    folderRaw === undefined || folderRaw === '' ? null : objectIdFromHexString(folderRaw)
 
   try {
+    const repository = tagsRepository()
+    // The liveness gate: missing OR soft-deleted is the same named refusal —
+    // a deleted tag's update must never "succeed" against a {_id, assemblyId}
+    // filter that still matches the deleted row.
+    const target = await repository.findById(context, id)
+    if (target === null || target.deletedAt !== undefined) {
+      return err({ server: TAG_NOT_FOUND_REFUSAL })
+    }
+
+    // The folder select's submitted id resolves HERE: '' = "No folder" (null);
+    // a malformed hex or an id resolving to no LIVE folder (missing,
+    // soft-deleted, another Assembly's) is a per-field refusal — a dangling
+    // folderId must never land on the row.
+    let folderId: ObjectId | null = null
+    if (folderRaw !== undefined && folderRaw !== '') {
+      const parsedFolderId = objectIdFromHexString(folderRaw)
+      if (parsedFolderId === null) {
+        return err({ folderId: TAG_FOLDER_ID_INVALID_REFUSAL })
+      }
+      const folder = await tagFoldersRepository().findById(context, folderRaw)
+      if (folder === null || folder.deletedAt !== undefined) {
+        return err({ folderId: TAG_FOLDER_ID_UNRESOLVED_REFUSAL })
+      }
+      folderId = parsedFolderId
+    }
+
     const existing = await findTagByNameKey(context, nameKey)
     if (existing !== null && existing._id.toHexString() !== id) {
       return err({ name: tagNameTakenRefusal(name) })
     }
     await ensureTagsIndexesOnce()
-    await tagsRepository().updateById(context, actor, 'tag.update', id, {
+    await repository.updateById(context, actor, 'tag.update', id, {
       name,
       nameKey,
       color: parsed.data.color,
       folderId,
     })
-    revalidatePath('/tags')
-    revalidatePath('/people')
-    return ok({ id })
   } catch (error) {
     if (isDuplicateKeyError(error)) return err({ name: tagNameTakenRefusal(name) })
     return err({ server: TAG_DB_REFUSAL })
   }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
+  revalidatePath('/tags')
+  revalidatePath('/people')
+  return ok({ id })
 }
 
 /**
  * Delete a tag (I/O matrix "Delete tag"): confirm-gated — the affected-member
  * warning the edit overlay shows must be acknowledged (confirm='1' rides the
- * confirm step's form), else a named refusal and NO delete. Soft: updateById
- * stamps deletedAt, audited `tag.delete`; pills vanish at render everywhere,
- * counts update (the board lists live tags only), orphan tagIds stay inert,
- * and the partial unique index frees the nameKey for reuse.
+ * confirm step's form), else a named refusal and NO delete. The row is READ
+ * first: the factory's {_id, assemblyId} filter matches soft-deleted rows, so
+ * a SECOND confirmed delete refuses (named) — it never re-stamps deletedAt or
+ * commits a duplicate `tag.delete` audit row. Soft: updateById stamps
+ * deletedAt, audited `tag.delete`; pills vanish at render everywhere, counts
+ * update (the board lists live tags only), orphan tagIds stay inert, and the
+ * partial unique index frees the nameKey for reuse.
  */
 export async function deleteTagAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_SESSION_REFUSAL })
 
   if (formData.get('confirm') !== '1') {
@@ -256,15 +307,24 @@ export async function deleteTagAction(
 
   try {
     await ensureTagsIndexesOnce()
-    await tagsRepository().updateById(context, actor, 'tag.delete', id, {
+    const repository = tagsRepository()
+    // The liveness gate (the update surface's twin): missing OR deleted is the
+    // same named refusal — no second stamp, no duplicate audit row.
+    const target = await repository.findById(context, id)
+    if (target === null || target.deletedAt !== undefined) {
+      return err({ server: TAG_NOT_FOUND_REFUSAL })
+    }
+    await repository.updateById(context, actor, 'tag.delete', id, {
       deletedAt: utcIso(),
     })
-    revalidatePath('/tags')
-    revalidatePath('/people')
-    return ok({ id })
   } catch {
     return err({ server: TAG_DB_REFUSAL })
   }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
+  revalidatePath('/tags')
+  revalidatePath('/people')
+  return ok({ id })
 }
 
 /**
@@ -276,7 +336,7 @@ export async function createTagFolderAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_FOLDER_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_FOLDER_SESSION_REFUSAL })
 
   const parsed = tagFolderNameSchema.safeParse(formValue(formData, 'name'))
@@ -294,20 +354,23 @@ export async function createTagFolderAction(
 
   const name = parsed.data
   const nameKey = canonicalTagName(name)
+  let id: string
   try {
     const existing = await findTagFolderByNameKey(context, nameKey)
     if (existing !== null) return err({ name: tagFolderNameTakenRefusal(name) })
     await ensureTagFoldersIndexesOnce()
-    const id = await tagFoldersRepository().insert(context, actor, 'tagFolder.create', {
+    id = await tagFoldersRepository().insert(context, actor, 'tagFolder.create', {
       name,
       nameKey,
     })
-    revalidatePath('/tags')
-    return ok({ id })
   } catch (error) {
     if (isDuplicateKeyError(error)) return err({ name: tagFolderNameTakenRefusal(name) })
     return err({ server: TAG_FOLDER_DB_REFUSAL })
   }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
+  revalidatePath('/tags')
+  return ok({ id })
 }
 
 /**
@@ -319,7 +382,7 @@ export async function renameTagFolderAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_FOLDER_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_FOLDER_SESSION_REFUSAL })
 
   const id = formValue(formData, 'id')
@@ -350,12 +413,14 @@ export async function renameTagFolderAction(
       name,
       nameKey,
     })
-    revalidatePath('/tags')
-    return ok({ id })
   } catch (error) {
     if (isDuplicateKeyError(error)) return err({ name: tagFolderNameTakenRefusal(name) })
     return err({ server: TAG_FOLDER_DB_REFUSAL })
   }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
+  revalidatePath('/tags')
+  return ok({ id })
 }
 
 /**
@@ -369,7 +434,7 @@ export async function deleteTagFolderAction(
   _prevState: TagActionResult | null,
   formData: FormData,
 ): Promise<TagActionResult> {
-  const actor = await sessionActor(TAG_FOLDER_SESSION_REFUSAL)
+  const actor = await sessionActor()
   if (actor === null) return err({ session: TAG_FOLDER_SESSION_REFUSAL })
 
   if (formData.get('confirm') !== '1') {
@@ -388,9 +453,14 @@ export async function deleteTagFolderAction(
 
   try {
     const repository = tagFoldersRepository()
+    // The liveness gate: null (missing or another Assembly's — indistinguishable
+    // by design) OR deletedAt-stamped is the SAME named refusal — a second
+    // confirmed folder delete never re-stamps deletedAt or commits a duplicate
+    // `tagFolder.delete` audit row. (A malformed id throws the factory's
+    // RepositoryError into the catch below — the named DB refusal.)
     const folder = await repository.findById(context, id)
-    if (folder === null) {
-      return err({ server: TAG_FOLDER_DB_REFUSAL })
+    if (folder === null || folder.deletedAt !== undefined) {
+      return err({ server: TAG_FOLDER_NOT_FOUND_REFUSAL })
     }
     const referencing = await countLiveTagsInFolder(context, id)
     if (referencing > 0) {
@@ -400,11 +470,13 @@ export async function deleteTagFolderAction(
     await repository.updateById(context, actor, 'tagFolder.delete', id, {
       deletedAt: utcIso(),
     })
-    revalidatePath('/tags')
-    return ok({ id })
   } catch {
     // A malformed/missing id (RepositoryError from the factory) or a directory
     // DB failure: the same named non-field refusal — the promise RESOLVES.
     return err({ server: TAG_FOLDER_DB_REFUSAL })
   }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal.
+  revalidatePath('/tags')
+  return ok({ id })
 }

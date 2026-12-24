@@ -169,8 +169,13 @@ function fakeTagWorld(
 
   const client = {
     db: () => ({
-      collection: (name: string) =>
-        name === 'tags' ? tagsCollection : foldersCollection,
+      // A typo'd collection name in production code must FAIL here, never
+      // silently read the wrong store (the actions-test fake's posture).
+      collection: (name: string) => {
+        if (name === 'tags') return tagsCollection
+        if (name === 'tagFolders') return foldersCollection
+        throw new Error(`unexpected collection "${name}"`)
+      },
     }),
   } as unknown as import('mongodb').MongoClient
 
