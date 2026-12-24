@@ -12,15 +12,24 @@
 //     from row.tagIds + tagPillsByTagId; unresolvable ids render nothing);
 //   - row chevron + row click → profile → Story 2.5 (omitted — a row here is
 //     plain data, never a dead link);
-//   - filter toolbar / search field   → Story 2.4 (omitted);
-//   - numbered page pills             → 2.4's result-counts expansion (the
-//     spec pins the en-dash range + prev/next for 2.1).
+//   - filter toolbar / search field   → LIVE with Story 2.4: the page mounts
+//     directory-toolbar above this table; the pagination hrefs below carry
+//     the filter set as a prop and swap only `page` (buildDirectoryHref).
+//   - numbered page pills             → still omitted (2.4 pins the en-dash
+//     range + prev/next carrying filters; the numbered pills stay undesigned).
 // Last seen renders "—" until Epic 5's attendance data exists (spec 2.1 AC:
 // honest, never faked). Story 2.2: the name subline appends the Member's
 // household (row.householdName, the page's indexed join) when one exists —
 // UJ-1's same-surname disambiguator; household-less rows keep 2.1's copy.
 import Link from 'next/link'
-import { personInitials, personSubline, type PersonRow } from '../queries'
+import {
+  buildDirectoryHref,
+  hasActiveDirectoryFilters,
+  personInitials,
+  personSubline,
+  type PeopleFilters,
+  type PersonRow,
+} from '../queries'
 
 const TABLE_WRAP_CLASS = 'overflow-hidden rounded-card border border-line'
 const TABLE_CLASS = 'w-full border-collapse text-left'
@@ -62,6 +71,13 @@ export interface DirectoryTableProps {
   /** The footer's range slot ("1–25 of 2,384", "0 of 0", "Page 4 of 2"). */
   rangeText: string
   /**
+   * The parsed URL filter set (Story 2.4): the pagination hrefs carry every
+   * active param and swap only `page` (buildDirectoryHref), and a filtered
+   * empty result renders the honest "no match" row + Clear link instead of
+   * the register's first-member invitation.
+   */
+  filters: PeopleFilters
+  /**
    * The tag id → pill resolution for the whole page (Story 2.3): LIVE tags
    * only, so a deleted tag's pills vanish at render and an unresolvable id
    * renders nothing (inert — the I/O matrix's "Garbage/unresolvable ids" row).
@@ -75,24 +91,40 @@ export function DirectoryTable({
   page,
   pageCount,
   rangeText,
+  filters,
   tagPillsByTagId,
 }: DirectoryTableProps) {
+  const filteredEmpty = hasActiveDirectoryFilters(filters) && total === 0
   return (
     <section className="mt-6">
       {rows.length === 0 ? (
         // Undesigned in the handoff (spec 2.1 Design Notes): a token-consistent
-        // muted card. An empty directory invites the first member; an
-        // out-of-range page says honestly where the reader is.
-        <div className={EMPTY_CARD_CLASS}>
-          <p className={EMPTY_TITLE_CLASS}>
-            {total === 0 ? 'No people yet' : `No people on page ${page} of ${pageCount}`}
-          </p>
-          <p className={EMPTY_BODY_CLASS}>
-            {total === 0
-              ? 'Add your first member with the + Add Person button.'
-              : 'Walk back with the previous-page arrow.'}
-          </p>
-        </div>
+        // muted card. Story 2.4: a filtered set matching nobody gets the honest
+        // "no match" row + Clear link (the I/O matrix's zero-results row); an
+        // empty directory invites the first member; an out-of-range page says
+        // honestly where the reader is.
+        filteredEmpty ? (
+          <div className={EMPTY_CARD_CLASS}>
+            <p className={EMPTY_TITLE_CLASS}>No members match these filters</p>
+            <p className={EMPTY_BODY_CLASS}>
+              <Link href="/people" className="font-semibold text-indigo-700 hover:underline">
+                Clear all filters
+              </Link>{' '}
+              to see the full register.
+            </p>
+          </div>
+        ) : (
+          <div className={EMPTY_CARD_CLASS}>
+            <p className={EMPTY_TITLE_CLASS}>
+              {total === 0 ? 'No people yet' : `No people on page ${page} of ${pageCount}`}
+            </p>
+            <p className={EMPTY_BODY_CLASS}>
+              {total === 0
+                ? 'Add your first member with the + Add Person button.'
+                : 'Walk back with the previous-page arrow.'}
+            </p>
+          </div>
+        )
       ) : (
         <div className={TABLE_WRAP_CLASS}>
           <table className={TABLE_CLASS}>
@@ -166,7 +198,7 @@ export function DirectoryTable({
         <div className="flex items-center gap-2">
           {page > 1 ? (
             <Link
-              href={`/people?page=${page - 1}`}
+              href={buildDirectoryHref(filters, { page: page - 1 })}
               className={PAGE_BUTTON_CLASS}
               aria-label="Previous page"
             >
@@ -179,7 +211,7 @@ export function DirectoryTable({
           )}
           {page < pageCount ? (
             <Link
-              href={`/people?page=${page + 1}`}
+              href={buildDirectoryHref(filters, { page: page + 1 })}
               className={PAGE_BUTTON_CLASS}
               aria-label="Next page"
             >

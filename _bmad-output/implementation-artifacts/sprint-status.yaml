@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 12-01-2026 13:24
-last_updated: 12-24-2026 07:22
+last_updated: 12-24-2026 11:22
 project: Logos ChM
 project_key: NOKEY
 tracking_system: file-system
@@ -50,7 +50,7 @@ development_status:
   2-1-add-person-and-the-member-directory: review
   2-2-households: review
   2-3-tag-folders-tag-management-and-assignment-from-add-person: review
-  2-4-filters-search-pill-and-result-counts: backlog
+  2-4-filters-search-pill-and-result-counts: in-progress
   2-5-member-profile-person-360: backlog
   2-6-notes-timeline: backlog
   2-7-statuses-and-membership-progress: backlog

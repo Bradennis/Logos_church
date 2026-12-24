@@ -11,18 +11,25 @@ import { HOUSEHOLDS_INDEXES, PEOPLE_INDEXES } from './repository'
 import { canonicalHouseholdName, type PersonStatus } from './schemas'
 import {
   PEOPLE_PAGE_SIZE,
+  buildDirectoryHref,
+  buildPeopleFilter,
   countPeople,
-  duplicateMatchMessage,
   directoryRangeText,
+  duplicateMatchMessage,
+  escapeRegExp,
   findDuplicates,
   findHouseholdByNameKey,
   formatCount,
   formatDirectoryRange,
   formatJoinedMonYear,
+  hasActiveDirectoryFilters,
+  joinedAtWindow,
   listPeoplePage,
+  parseDirectoryFilters,
   parsePageParam,
   personInitials,
   personSubline,
+  searchRegExp,
   tagMemberCounts,
 } from './queries'
 
@@ -88,12 +95,20 @@ interface QueryFilters {
   assemblyId?: ObjectId
   email?: string
   phone?: string
+  // Story 2.4's expansion (buildPeopleFilter): the search $or, status
+  // equality, tagIds ANY-of $in and the joinedAt window.
+  $or?: Array<Record<string, unknown>>
+  status?: string
+  tagIds?: { $in?: ObjectId[] }
+  joinedAt?: { $gte?: string; $lt?: string }
 }
 
 interface HouseholdFilters {
   assemblyId?: ObjectId
   nameKey?: string
   _id?: { $in?: ObjectId[] }
+  /** Story 2.4's household-name branch: the escaped case-insensitive regex. */
+  name?: RegExp
 }
 
 interface FindOptions {
@@ -158,12 +173,45 @@ function fakePeopleWorld(
   const indexSpecs: unknown[] = []
   const aggregates: unknown[][] = []
 
+  // Story 2.4: one $or branch — a regex condition tests the string field
+  // literally (absent fields never match); the householdId branch tests the
+  // $in membership. Mirrors buildPeopleFilter's branch shapes.
+  const branchMatches = (doc: StoredPerson, branch: Record<string, unknown>): boolean => {
+    for (const [key, condition] of Object.entries(branch)) {
+      if (condition instanceof RegExp) {
+        const value = doc[key as 'firstName' | 'lastName' | 'phone']
+        if (typeof value !== 'string' || !condition.test(value)) return false
+        continue
+      }
+      if (key === 'householdId') {
+        const ids = (condition as { $in?: ObjectId[] }).$in ?? []
+        if (doc.householdId === undefined) return false
+        if (!ids.some((id) => id.equals(doc.householdId))) return false
+      }
+    }
+    return true
+  }
+
   const matches = (doc: StoredPerson, filter: QueryFilters): boolean => {
     if (filter.assemblyId !== undefined && !doc.assemblyId.equals(filter.assemblyId)) {
       return false
     }
     if (filter.email !== undefined && doc.email !== filter.email) return false
     if (filter.phone !== undefined && doc.phone !== filter.phone) return false
+    if (filter.$or !== undefined && !filter.$or.some((branch) => branchMatches(doc, branch))) {
+      return false
+    }
+    if (filter.status !== undefined && doc.status !== filter.status) return false
+    if (filter.tagIds?.$in !== undefined) {
+      const wanted = filter.tagIds.$in
+      const carried = doc.tagIds ?? []
+      if (!carried.some((id) => wanted.some((w) => w.equals(id)))) return false
+    }
+    if (filter.joinedAt !== undefined) {
+      // joinedAt is a UTC ISO instant — string comparison is the window.
+      if (filter.joinedAt.$gte !== undefined && doc.joinedAt < filter.joinedAt.$gte) return false
+      if (filter.joinedAt.$lt !== undefined && doc.joinedAt >= filter.joinedAt.$lt) return false
+    }
     return true
   }
 
@@ -238,6 +286,8 @@ function fakePeopleWorld(
     if (filter._id?.$in !== undefined && !filter._id.$in.some((id) => id.equals(doc._id))) {
       return false
     }
+    // Story 2.4's household-name branch: the escaped case-insensitive regex.
+    if (filter.name !== undefined && !filter.name.test(doc.name)) return false
     return true
   }
 
@@ -281,6 +331,13 @@ function fakePeopleWorld(
 
 function joinedAtDaysAgo(days: number): string {
   return new Date(Date.UTC(2026, 0, 28) - days * 86_400_000).toISOString()
+}
+
+// Story 2.4: the joinedAt windows are computed at REQUEST time (now), so the
+// window tests seed relative to the real clock — the fixed-2026 helper above
+// would fall outside every window the moment the clock moves past it.
+function joinedAtDaysAgoNow(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString()
 }
 
 describe('pure math — formatCount (the locale-ban-safe thousands separator)', () => {
@@ -440,12 +497,36 @@ describe('matrix row "Pagination" — listPeoplePage', () => {
     for (const spec of PEOPLE_INDEXES) {
       expect(Object.keys(spec.key)[0]).toBe('assemblyId')
     }
-    // The directory filter is exactly the assembly scope; the sort is the
-    // pinned default (2.4 owns sort/filter expansion).
+    // The UNFILTERED directory filter is still exactly the assembly scope…
     const directoryFilter = world.filters.find(
       (filter) => filter.email === undefined && filter.phone === undefined,
     )
     expect(Object.keys(directoryFilter ?? {})).toEqual(['assemblyId'])
+    // …and Story 2.4 EXPANDS it per the active filters (the flip of this
+    // pin): q, status, tagIds and joined each add their key, in the pinned
+    // order, on BOTH the count and the find filter.
+    const filtered = fakePeopleWorld([...sixty(ASSEMBLY_A)])
+    await listPeoplePage(CTX_A, {
+      filters: {
+        q: 'person',
+        status: 'member',
+        tagIds: ['507f1f77bcf86cd799439041'],
+        joined: '30d',
+      },
+      client: filtered.client,
+    })
+    const expanded = filtered.filters.find(
+      (filter) => filter.email === undefined && filter.phone === undefined,
+    )
+    expect(Object.keys(expanded ?? {})).toEqual([
+      'assemblyId',
+      '$or',
+      'status',
+      'tagIds',
+      'joinedAt',
+    ])
+    // The count filter and the find filter are the SAME object's shape.
+    expect(filtered.filters[1]).toEqual(filtered.filters[0])
   })
 
   it('ids leave the module stringified (AD-13)', async () => {
@@ -454,6 +535,311 @@ describe('matrix row "Pagination" — listPeoplePage', () => {
     for (const row of view.rows) {
       expect(row.id).toMatch(/^[0-9a-f]{24}$/)
     }
+  })
+})
+
+describe('matrix rows — directory filters (Story 2.4)', () => {
+  const TAG_A = '507f1f77bcf86cd799439041'
+  const TAG_B = '507f1f77bcf86cd799439042'
+  const HH_OFORI = '507f1f77bcf86cd799439051'
+
+  it('name search: q narrows the rows; the filter is the escaped $or over name + phone', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Osei',
+        lastName: 'Boateng',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Kwame',
+        lastName: 'Osei-Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(2),
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(3),
+      },
+    ])
+    const view = await listPeoplePage(CTX_A, { filters: { q: 'osei' }, client: world.client })
+    // joinedAt-descending: the newest Osei leads.
+    expect(view.rows.map((row) => `${row.firstName} ${row.lastName}`)).toEqual([
+      'Osei Boateng',
+      'Kwame Osei-Mensah',
+    ])
+    expect(view.total).toBe(2)
+    // The shared filter: assembly scope + the three-field $or (no household
+    // branch — no household name carries "osei" here).
+    const filter = world.filters[0]!
+    expect(Object.keys(filter)).toEqual(['assemblyId', '$or'])
+    expect(filter.$or).toHaveLength(3)
+    expect(filter.$or![0]).toEqual({ firstName: new RegExp('osei', 'i') })
+    expect(filter.$or![1]).toEqual({ lastName: new RegExp('osei', 'i') })
+    expect(filter.$or![2]).toEqual({ phone: new RegExp('osei', 'i') })
+    // ONE households read resolved the name branch (and found nothing).
+    expect(world.householdFilters).toHaveLength(1)
+    expect(world.householdFilters[0]!.name).toEqual(new RegExp('osei', 'i'))
+    // The count filter and the find filter never desync.
+    expect(world.filters[1]).toEqual(world.filters[0])
+  })
+
+  it('phone substring search: q=0244 rides the phone branch of the $or', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ama',
+        lastName: 'Boateng',
+        // The canonical digits carry the searched substring "0244".
+        phone: '0244123456',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Kofi',
+        lastName: 'Asare',
+        phone: '0551234567',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(2),
+      },
+    ])
+    const view = await listPeoplePage(CTX_A, { filters: { q: '0244' }, client: world.client })
+    expect(view.rows.map((row) => row.firstName)).toEqual(['Ama'])
+  })
+
+  it('household-name matches pull their members via the householdId $in branch', async () => {
+    const world = fakePeopleWorld(
+      [
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Kofi',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(1),
+          householdId: HH_OFORI,
+        },
+        {
+          assemblyId: ASSEMBLY_A,
+          firstName: 'Ama',
+          lastName: 'Mensah',
+          status: 'member',
+          joinedAt: joinedAtDaysAgo(2),
+        },
+      ],
+      {
+        households: [
+          { assemblyId: ASSEMBLY_A, name: 'Ofori Family', nameKey: 'ofori family', id: HH_OFORI },
+        ],
+      },
+    )
+    const view = await listPeoplePage(CTX_A, { filters: { q: 'ofor' }, client: world.client })
+    // The member's own name does NOT carry "ofor" — only the household does.
+    expect(view.rows.map((row) => row.firstName)).toEqual(['Kofi'])
+    const filter = world.filters[0]!
+    expect(filter.$or).toHaveLength(4)
+    expect(filter.$or![3]).toEqual({ householdId: { $in: [new ObjectId(HH_OFORI)] } })
+    // The 2.2 join still resolves the display name for the matched row.
+    expect(view.rows[0]!.householdName).toBe('Ofori Family')
+  })
+
+  it('stacked filters intersect across dimensions; tags are ANY-of within theirs', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Osa',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgoNow(10),
+        tagIds: [TAG_A],
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Osa',
+        lastName: 'Boateng',
+        status: 'member',
+        joinedAt: joinedAtDaysAgoNow(10),
+        tagIds: [TAG_B],
+      },
+      {
+        // Fails the joined window (200d > 30d).
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Osa',
+        lastName: 'Asare',
+        status: 'member',
+        joinedAt: joinedAtDaysAgoNow(200),
+        tagIds: [TAG_A],
+      },
+      {
+        // Fails the status equality (visitor).
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Osa',
+        lastName: 'Dubois',
+        status: 'visitor',
+        joinedAt: joinedAtDaysAgoNow(10),
+        tagIds: [TAG_A],
+      },
+    ])
+    const filters = parseDirectoryFilters({
+      status: 'member',
+      tag: [TAG_A, TAG_B],
+      joined: '30d',
+      q: 'osa',
+    })
+    expect(filters).toEqual({ q: 'osa', status: 'member', tagIds: [TAG_A, TAG_B], joined: '30d' })
+    const view = await listPeoplePage(CTX_A, { filters, client: world.client })
+    // Mensah (tag A) AND Boateng (tag B) — ANY-of within Tags, AND across.
+    expect(view.rows.map((row) => row.lastName)).toEqual(['Mensah', 'Boateng'])
+    expect(view.total).toBe(2)
+    const filter = world.filters[0]!
+    expect(filter.status).toBe('member')
+    expect(filter.tagIds?.$in).toHaveLength(2)
+    expect(filter.joinedAt?.$gte).toBeDefined()
+  })
+
+  it('the joined window narrows the register (year opens Jan 1 this year)', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Fresh',
+        lastName: 'Entrant',
+        status: 'member',
+        joinedAt: new Date().toISOString(),
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Old',
+        lastName: 'Register',
+        status: 'member',
+        joinedAt: '2000-01-01T00:00:00.000Z',
+      },
+    ])
+    const view = await listPeoplePage(CTX_A, { filters: { joined: 'year' }, client: world.client })
+    expect(view.rows.map((row) => row.firstName)).toEqual(['Fresh'])
+  })
+
+  it('garbage params default silently — unknown status/joined and invalid tags are ignored', () => {
+    const filters = parseDirectoryFilters({
+      status: 'zzz',
+      joined: 'nonsense',
+      tag: 'notanid',
+      q: '\\',
+    })
+    // Only the literal escaped q survives; the rest fall to defaults.
+    expect(filters).toEqual({ q: '\\' })
+    expect(hasActiveDirectoryFilters(filters)).toBe(true)
+    expect(hasActiveDirectoryFilters({})).toBe(false)
+  })
+
+  it('a crafted q=\\ renders as a literal escaped substring — no crash, no match', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ann',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+    ])
+    const view = await listPeoplePage(CTX_A, { filters: { q: '\\' }, client: world.client })
+    expect(view.total).toBe(0)
+    expect(view.rows).toEqual([])
+    // The regex source is escaped: a lone backslash is literal, not a fault.
+    expect(searchRegExp('\\').source).toBe('\\\\')
+  })
+
+  it('regex metacharacters match literally — no wildcard semantics, no 500', async () => {
+    const world = fakePeopleWorld([
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Ann',
+        lastName: 'Mensah',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(1),
+      },
+      {
+        assemblyId: ASSEMBLY_A,
+        firstName: 'Bob',
+        lastName: 'Asare',
+        status: 'member',
+        joinedAt: joinedAtDaysAgo(2),
+      },
+    ])
+    // A wildcard pattern would match Ann; a literal substring matches nobody.
+    const view = await listPeoplePage(CTX_A, { filters: { q: '.*(' }, client: world.client })
+    expect(view.total).toBe(0)
+    expect(escapeRegExp('.*(')).toBe('\\.\\*\\(')
+    expect(searchRegExp('a|b')).toEqual(/a\|b/i)
+  })
+
+  it('the joined windows are UTC at request time — last-year is bounded both ends', () => {
+    const now = new Date('2026-06-15T12:00:00.000Z')
+    expect(joinedAtWindow('30d', now)).toEqual({
+      $gte: new Date(now.getTime() - 30 * 86_400_000).toISOString(),
+    })
+    expect(joinedAtWindow('90d', now)).toEqual({
+      $gte: new Date(now.getTime() - 90 * 86_400_000).toISOString(),
+    })
+    expect(joinedAtWindow('year', now)).toEqual({ $gte: '2026-01-01T00:00:00.000Z' })
+    // "Last year" is the PREVIOUS calendar year: $gte its Jan 1 AND $lt this
+    // year's Jan 1 — it never swallows this year's entrants.
+    expect(joinedAtWindow('last-year', now)).toEqual({
+      $gte: '2025-01-01T00:00:00.000Z',
+      $lt: '2026-01-01T00:00:00.000Z',
+    })
+  })
+
+  it('parseDirectoryFilters: q trims, repeated tag stacks canonical+deduped, arrays take first', () => {
+    expect(parseDirectoryFilters({ q: '  osa  ' })).toEqual({ q: 'osa' })
+    // Empty / whitespace-only q is absence, not a filter.
+    expect(parseDirectoryFilters({ q: '' })).toEqual({})
+    expect(parseDirectoryFilters({ q: '   ' })).toEqual({})
+    expect(parseDirectoryFilters({ q: ['a', 'b'] })).toEqual({ q: 'a' })
+    expect(parseDirectoryFilters({ status: ['member'] })).toEqual({ status: 'member' })
+    // Unknown values are ignored, not coerced.
+    expect(parseDirectoryFilters({ status: 'MEMBER' })).toEqual({})
+    expect(parseDirectoryFilters({ joined: 'YEAR' })).toEqual({})
+    // Repeated tag: garbage dropped, upper+lowercase of ONE id deduped,
+    // survivors canonicalized in first-seen order.
+    expect(
+      parseDirectoryFilters({ tag: [TAG_A, 'bad', TAG_A.toUpperCase(), TAG_B] }),
+    ).toEqual({ tagIds: [TAG_A, TAG_B] })
+    expect(parseDirectoryFilters({ joined: 'last-year' })).toEqual({ joined: 'last-year' })
+  })
+
+  it('buildDirectoryHref: carries every active param, swaps only page, Clear is /people', () => {
+    expect(buildDirectoryHref({})).toBe('/people')
+    expect(buildDirectoryHref({ q: 'osa' })).toBe('/people?q=osa')
+    expect(buildDirectoryHref({ q: 'osa', status: 'member' }, { page: 3 })).toBe(
+      '/people?q=osa&status=member&page=3',
+    )
+    // Page 1 is the default — never in an href.
+    expect(buildDirectoryHref({ q: 'osa' }, { page: 1 })).toBe('/people?q=osa')
+    // Repeated tag params stack in order.
+    expect(buildDirectoryHref({ tagIds: [TAG_A, TAG_B] })).toBe(
+      `/people?tag=${TAG_A}&tag=${TAG_B}`,
+    )
+    // A patch value of undefined REMOVES the param (the toggles' clear arm).
+    expect(buildDirectoryHref({ q: 'osa', status: 'member' }, { status: undefined })).toBe(
+      '/people?q=osa',
+    )
+    // Values are encoded: q with spaces or & stays one param.
+    expect(buildDirectoryHref({ q: 'a b&c' })).toBe('/people?q=a%20b%26c')
+    // joined rides after the tags, page last.
+    expect(buildDirectoryHref({ joined: '30d' }, { page: 2 })).toBe('/people?joined=30d&page=2')
+  })
+
+  it('buildPeopleFilter is pure — empty filters stay the assembly scope, garbage tags drop', () => {
+    const assemblyId = new ObjectId(ASSEMBLY_A)
+    expect(buildPeopleFilter(assemblyId, {})).toEqual({ assemblyId })
+    expect(buildPeopleFilter(assemblyId, { tagIds: ['notanid'] })).toEqual({ assemblyId })
+    const withHouseholds = buildPeopleFilter(assemblyId, { q: 'x' }, [new ObjectId(HH_OFORI)])
+    expect(withHouseholds.$or).toHaveLength(4)
   })
 })
 

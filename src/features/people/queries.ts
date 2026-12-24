@@ -9,6 +9,12 @@
 // household segment of the subline formula, and resolution by canonical name
 // key (findHouseholdByNameKey) — the save path's resolve-or-create read half.
 //
+// Story 2.4 adds the directory's filter state (spec 2.4 Code Map): PeopleFilters
+// parsed from searchParams (garbage→default, the parsePageParam precedent),
+// ONE shared Mongo filter (buildPeopleFilter) feeding BOTH countDocuments and
+// find so total/range/pageCount never desync from the rows, and the pure
+// buildDirectoryHref every href (pagination, toolbar options, Clear) rides.
+//
 // Scoping doctrine: every read here is Assembly-scoped IN THE QUERY ITSELF —
 // the filter's first field is always the context's assemblyId, exactly the
 // factory's structural scope (a wrong-Assembly record is simply not found,
@@ -31,6 +37,7 @@ import { RepositoryError } from '@/core/repositories'
 import {
   canonicalEmail,
   canonicalPhone,
+  PERSON_STATUSES,
   statusLabel,
   type HouseholdDocument,
   type PersonDocument,
@@ -105,6 +112,200 @@ export interface PeopleQueryOptions {
   client?: MongoClient
 }
 
+// ── Directory filters (Story 2.4) ───────────────────────────────────────────
+
+/** The Joined dropdown's window presets — the only `joined` values accepted. */
+export const JOINED_PRESETS = ['30d', '90d', 'year', 'last-year'] as const
+
+export type JoinedPreset = (typeof JOINED_PRESETS)[number]
+
+/**
+ * The parsed URL filter state of /people (Story 2.4). One shape, two jobs:
+ * parseDirectoryFilters fills it from searchParams and buildDirectoryHref
+ * serialises it back into hrefs, so every href and every query reads the same
+ * state. Absent keys are absence (no `q=`, no `status=` in the URL); garbage
+ * never lands here — parse is the only entry and it defaults.
+ */
+export interface PeopleFilters {
+  /** Escaped case-insensitive substring over firstName/lastName/phone plus
+   * household names (the household branch resolves ids, Design Notes). */
+  q?: string
+  /** Status equality — the Members toggle and the Status dropdown share this
+   * one param (Recorded Decision: one vocabulary, two affordances). */
+  status?: PersonStatus
+  /** Selected tag ids — ANY-of within the dimension (Recorded Decision). */
+  tagIds?: string[]
+  /** The joinedAt window preset. */
+  joined?: JoinedPreset
+}
+
+/**
+ * The Mongo filter shape listPeoplePage feeds to BOTH countDocuments and
+ * find — the ONE shared object (spec 2.4 Always). Key order is deterministic
+ * (assemblyId, $or, status, tagIds, joinedAt) so the pins read exactly.
+ */
+export interface PeopleFilterQuery {
+  assemblyId: ObjectId
+  /** The search branch: escaped case-insensitive $or over the name/phone
+   * fields, plus the householdId $in branch resolved from household names. */
+  $or?: Array<Record<string, unknown>>
+  status?: PersonStatus
+  tagIds?: { $in: ObjectId[] }
+  joinedAt?: { $gte: string; $lt?: string }
+}
+
+/**
+ * Escapes regex metacharacters — `q` is ALWAYS a literal substring, never a
+ * pattern (the I/O matrix's metacharacter row: `.*(` and `a|b` match
+ * literally — no wildcard semantics, no 500).
+ */
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** The search regex: escaped substring, case-insensitive. */
+export function searchRegExp(query: string): RegExp {
+  return new RegExp(escapeRegExp(query), 'i')
+}
+
+/**
+ * The joined window of a preset, in UTC at request time (Design Notes):
+ * 30d/90d count back from now; year opens at Jan 1 of the current year;
+ * last-year is the PREVIOUS calendar year — $gte its Jan 1 AND $lt this
+ * year's Jan 1, so "last year" never swallows this year's entrants. ISO
+ * strings throughout: joinedAt is a UTC ISO instant (schemas.ts) and
+ * string-comparable. `now` is injectable for the pure pins; default = request
+ * time.
+ */
+export function joinedAtWindow(
+  preset: JoinedPreset,
+  now: Date = new Date(),
+): { $gte: string; $lt?: string } {
+  const dayMs = 86_400_000
+  if (preset === '30d' || preset === '90d') {
+    const days = preset === '30d' ? 30 : 90
+    return { $gte: new Date(now.getTime() - days * dayMs).toISOString() }
+  }
+  const thisYearStart = Date.UTC(now.getUTCFullYear(), 0, 1)
+  if (preset === 'year') return { $gte: new Date(thisYearStart).toISOString() }
+  return {
+    $gte: new Date(Date.UTC(now.getUTCFullYear() - 1, 0, 1)).toISOString(),
+    $lt: new Date(thisYearStart).toISOString(),
+  }
+}
+
+function firstParamValue(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw
+}
+
+function allParamValues(raw: string | string[] | undefined): string[] {
+  if (raw === undefined) return []
+  return Array.isArray(raw) ? raw : [raw]
+}
+
+/**
+ * searchParams → PeopleFilters. Every param parses garbage→default (the
+ * parsePageParam precedent, queries.ts): unknown status/joined values and
+ * invalid tag ids are IGNORED (the I/O matrix's garbage row); repeated `tag`
+ * stacks in first-seen order, deduped and canonicalized (normalizeTagIdInputs
+ * precedent); `q` trims, and blank/whitespace-only is absence. Pure and
+ * exported so the matrix rows pin straight through it.
+ */
+export function parseDirectoryFilters(
+  params: Record<string, string | string[] | undefined>,
+): PeopleFilters {
+  const filters: PeopleFilters = {}
+  const q = firstParamValue(params.q)
+  if (q !== undefined && q.trim() !== '') filters.q = q.trim()
+  const status = firstParamValue(params.status)
+  if (status !== undefined && (PERSON_STATUSES as readonly string[]).includes(status)) {
+    filters.status = status as PersonStatus
+  }
+  const tagIds: string[] = []
+  for (const raw of allParamValues(params.tag)) {
+    const objectId = objectIdFromHexString(raw)
+    if (objectId === null) continue
+    const canonical = objectId.toHexString()
+    if (tagIds.includes(canonical)) continue
+    tagIds.push(canonical)
+  }
+  if (tagIds.length > 0) filters.tagIds = tagIds
+  const joined = firstParamValue(params.joined)
+  if (joined !== undefined && (JOINED_PRESETS as readonly string[]).includes(joined)) {
+    filters.joined = joined as JoinedPreset
+  }
+  return filters
+}
+
+/** True when at least one filter dimension is active — Clear's honesty pin
+ * (the I/O matrix: with no params the Clear affordance is inactive). */
+export function hasActiveDirectoryFilters(filters: PeopleFilters): boolean {
+  return (
+    filters.q !== undefined ||
+    filters.status !== undefined ||
+    (filters.tagIds?.length ?? 0) > 0 ||
+    filters.joined !== undefined
+  )
+}
+
+/**
+ * Filters (+ a page override) → a /people href carrying EVERY active filter
+ * param (spec 2.4 Always: pagination, toolbar-option and Clear hrefs all ride
+ * this one pure builder). Patch semantics: a patch key overrides the base; a
+ * patch value of `undefined` REMOVES that param (the toggles' clear arm);
+ * `page` rides only when > 1 (page 1 is the default, parsePageParam's shape).
+ * Deterministic order — q, status, tag (repeated), joined, page — so hrefs
+ * pin exactly; values are URL-encoded (q with spaces or `&` stays one param).
+ */
+export function buildDirectoryHref(
+  filters: PeopleFilters,
+  patch: Partial<PeopleFilters> & { page?: number } = {},
+): string {
+  const next: PeopleFilters = { ...filters, ...patch }
+  const params: string[] = []
+  if (next.q !== undefined && next.q !== '') params.push(`q=${encodeURIComponent(next.q)}`)
+  if (next.status !== undefined) params.push(`status=${next.status}`)
+  for (const tagId of next.tagIds ?? []) params.push(`tag=${encodeURIComponent(tagId)}`)
+  if (next.joined !== undefined) params.push(`joined=${next.joined}`)
+  if (patch.page !== undefined && patch.page > 1) params.push(`page=${patch.page}`)
+  return params.length === 0 ? '/people' : `/people?${params.join('&')}`
+}
+
+/**
+ * The ONE shared filter object (spec 2.4 Always): total, range and pageCount
+ * derive from it for BOTH countDocuments and find, so they can never desync
+ * from the rows. Dimensions intersect across AND stack; tagIds is ANY-of
+ * within its dimension (Recorded Decision); the search branch is an escaped
+ * case-insensitive $or over firstName/lastName/phone plus the householdId $in
+ * branch the caller resolved from household names (the households read is
+ * async and lives in listPeoplePage). Pure: tag ids convert defensively and
+ * garbage drops silently (parse is the real gate; this is the last wall).
+ */
+export function buildPeopleFilter(
+  assemblyId: ObjectId,
+  filters: PeopleFilters,
+  householdIds: readonly ObjectId[] = [],
+): PeopleFilterQuery {
+  const filter: PeopleFilterQuery = { assemblyId }
+  if (filters.q !== undefined) {
+    const pattern = searchRegExp(filters.q)
+    const or: Array<Record<string, unknown>> = [
+      { firstName: pattern },
+      { lastName: pattern },
+      { phone: pattern },
+    ]
+    if (householdIds.length > 0) or.push({ householdId: { $in: [...householdIds] } })
+    filter.$or = or
+  }
+  if (filters.status !== undefined) filter.status = filters.status
+  const tagIds = (filters.tagIds ?? [])
+    .map((hex) => objectIdFromHexString(hex))
+    .filter((objectId): objectId is ObjectId => objectId !== null)
+  if (tagIds.length > 0) filter.tagIds = { $in: tagIds }
+  if (filters.joined !== undefined) filter.joinedAt = joinedAtWindow(filters.joined)
+  return filter
+}
+
 function requireScopedAssemblyId(ctx: AssemblyContext) {
   const assemblyId = objectIdFromHexString(ctx.assemblyId)
   if (assemblyId === null) {
@@ -167,25 +368,46 @@ async function householdNamesById(
 
 /**
  * One page of the directory: the Assembly's people, joinedAt-descending
- * (newest first — the register shows fresh entrants immediately; 2.4 owns
- * sort/filter expansion), sliced server-side with a count for the "1–N of T"
- * range. Both queries ride the assemblyId-first indexes (PEOPLE_INDEXES); an
- * out-of-range page is an empty slice, never a crash (the page renders the
- * honest empty state from it).
+ * (newest first — the register shows fresh entrants immediately), sliced
+ * server-side with a count for the "1–N of T" range. Story 2.4: the parsed
+ * PeopleFilters build ONE shared filter (buildPeopleFilter) that feeds BOTH
+ * the count and the find, so the header count, the range text and the
+ * pagination can never desync from the rows; with no filters the shape is
+ * still exactly the assembly scope 2.1 pinned. Both queries ride the
+ * assemblyId-first indexes (PEOPLE_INDEXES); an out-of-range page is an empty
+ * slice, never a crash (the page renders the honest empty state from it).
  */
 export async function listPeoplePage(
   ctx: AssemblyContext,
-  options: { page?: number } & PeopleQueryOptions = {},
+  options: { page?: number; filters?: PeopleFilters } & PeopleQueryOptions = {},
 ): Promise<DirectoryPageView> {
   const assemblyId = requireScopedAssemblyId(ctx)
   await ensurePeopleIndexesOnce(options.client)
   const collection = peopleCollection(options.client)
-  const total = await collection.countDocuments({ assemblyId })
+  const filters = options.filters ?? {}
+  // The household-name branch (Story 2.4): when `q` is active, resolve the
+  // Assembly's households whose display name carries the escaped
+  // case-insensitive substring, so the branch rides the shared filter as
+  // householdId $in (the {assemblyId, householdId} index backs it — no new
+  // index; the regex scan at 5k is documented in Design Notes). No q → no
+  // households read; the branch simply never exists.
+  let householdIds: ObjectId[] = []
+  if (filters.q !== undefined) {
+    await ensureHouseholdsIndexesOnce(options.client)
+    householdIds = (
+      await householdsCollection(options.client)
+        .find({ assemblyId, name: searchRegExp(filters.q) })
+        .toArray()
+    ).map((doc) => doc._id)
+  }
+  // ONE shared filter object feeds BOTH count and find (spec 2.4 Always).
+  const filter = buildPeopleFilter(assemblyId, filters, householdIds)
+  const total = await collection.countDocuments(filter)
   const page = Math.max(1, Math.floor(options.page ?? 1))
   const pageCount = total === 0 ? 1 : Math.ceil(total / PEOPLE_PAGE_SIZE)
   const skip = (page - 1) * PEOPLE_PAGE_SIZE
   const docs = await collection
-    .find({ assemblyId }, { sort: { joinedAt: -1 }, skip, limit: PEOPLE_PAGE_SIZE })
+    .find(filter, { sort: { joinedAt: -1 }, skip, limit: PEOPLE_PAGE_SIZE })
     .toArray()
   // The household join: one indexed households read for the page's distinct
   // ids (spec 2.2); household-less rows keep 2.1's subline untouched.

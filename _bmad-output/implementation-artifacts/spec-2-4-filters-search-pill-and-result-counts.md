@@ -2,10 +2,11 @@
 title: 'Filters, search pill and result counts'
 type: 'feature'
 created: '12-24-2026'
-status: 'ready-for-dev'
+status: 'in-progress'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
+baseline_commit: 'bfe6bef91081407df2cd0d7258d8d4e055cba820'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -67,15 +68,15 @@ context: []
 
 **Execution:**
 
-- [ ] `src/features/people/queries.ts` — PeopleFilters type + parseDirectoryFilters(searchParams) + buildDirectoryHref(filters, patch) + buildPeopleFilter (shared object: escaped `q` $or over firstName/lastName/phone + householdId $in branch resolved from a households name regex; status equality; tagIds $in; joinedAt $gte windows) wired into listPeoplePage for BOTH count and find — pure helpers exported for pins
-- [ ] `src/features/people/queries.test.ts` — pin filter construction per matrix row through fakePeopleWorld (escaping, $or shape, $in, windows, count-filter === find-filter); flip :445-448
-- [ ] `src/features/people/components/directory-toolbar.tsx` — server component: GET search form (hidden inputs preserve active filters) + Members toggle + Tags/Joined/Status `<details>` link dropdowns + disabled Age + Clear; every option an `<a href>` from buildDirectoryHref
-- [ ] `src/features/people/components/directory-toolbar.test.tsx` — renderToStaticMarkup pins: five pills + Clear present, Age disabled with an honest title/aria, option hrefs carry/stack params, tag rows reflect selection
-- [ ] `src/features/people/components/directory-table.tsx` — pagination hrefs take the filter set as a prop and swap only `page`
-- [ ] `app/(shell)/people/page.tsx` — parse filters, pass to listPeoplePage + toolbar + table; header count = filtered total; filtered zero-state row
-- [ ] `src/people-page.test.ts` — flip :225-262 href pins; pin filter wiring (q/status/tag/joined reach listPeoplePage) + zero-state copy
-- [ ] `src/components/ui/top-nav.tsx` — the pill input becomes a GET form to /people (`name="q"`), keeping PILL_CLASS + placeholder + aria-label
-- [ ] `src/components/ui/top-nav.test.tsx` — flip :96-104: form action/method + input name asserted; placeholder + bg-search-pill kept
+- [x] `src/features/people/queries.ts` — PeopleFilters type + parseDirectoryFilters(searchParams) + buildDirectoryHref(filters, patch) + buildPeopleFilter (shared object: escaped `q` $or over firstName/lastName/phone + householdId $in branch resolved from a households name regex; status equality; tagIds $in; joinedAt $gte windows) wired into listPeoplePage for BOTH count and find — pure helpers exported for pins
+- [x] `src/features/people/queries.test.ts` — pin filter construction per matrix row through fakePeopleWorld (escaping, $or shape, $in, windows, count-filter === find-filter); flip :445-448
+- [x] `src/features/people/components/directory-toolbar.tsx` — server component: GET search form (hidden inputs preserve active filters) + Members toggle + Tags/Joined/Status `<details>` link dropdowns + disabled Age + Clear; every option an `<a href>` from buildDirectoryHref
+- [x] `src/features/people/components/directory-toolbar.test.tsx` — renderToStaticMarkup pins: five pills + Clear present, Age disabled with an honest title/aria, option hrefs carry/stack params, tag rows reflect selection
+- [x] `src/features/people/components/directory-table.tsx` — pagination hrefs take the filter set as a prop and swap only `page`
+- [x] `app/(shell)/people/page.tsx` — parse filters, pass to listPeoplePage + toolbar + table; header count = filtered total; filtered zero-state row
+- [x] `src/people-page.test.ts` — flip :225-262 href pins; pin filter wiring (q/status/tag/joined reach listPeoplePage) + zero-state copy
+- [x] `src/components/ui/top-nav.tsx` — the pill input becomes a GET form to /people (`name="q"`), keeping PILL_CLASS + placeholder + aria-label
+- [x] `src/components/ui/top-nav.test.tsx` — flip :96-104: form action/method + input name asserted; placeholder + bg-search-pill kept
 
 **Acceptance Criteria:**
 

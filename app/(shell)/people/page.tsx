@@ -23,10 +23,12 @@ import type { AddPersonTagOption } from '@/features/people/components/add-person
 import { AddPersonModal } from '@/features/people/components/add-person-modal'
 import type { TagPillView } from '@/features/people/components/directory-table'
 import { DirectoryTable } from '@/features/people/components/directory-table'
+import { DirectoryToolbar } from '@/features/people/components/directory-toolbar'
 import {
   directoryRangeText,
   formatCount,
   listPeoplePage,
+  parseDirectoryFilters,
   parsePageParam,
 } from '@/features/people/queries'
 // Story 2.3 — cross-surface reads compose HERE, at the app layer (the spec's
@@ -94,6 +96,9 @@ export function buildTagJoin(summaries: readonly TagSummary[]): PeopleTagJoin {
 export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
   const params = await searchParams
   const page = parsePageParam(params.page)
+  // Story 2.4: the URL filter state, parsed once (garbage→default) and shared
+  // by the query, the toolbar and the pagination hrefs — one state, no drift.
+  const filters = parseDirectoryFilters(params)
 
   let context
   try {
@@ -115,7 +120,7 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
   // depend only on the context — the /tags page parallelizes its four reads
   // the same way; two sequential round-trips would be one too many).
   const [view, summaries] = await Promise.all([
-    listPeoplePage(context, { page }),
+    listPeoplePage(context, { page, filters }),
     listTagSummaries(context),
   ])
   // The pill/chip join (Story 2.3): the PURE mapping above turns the summaries
@@ -136,12 +141,21 @@ export async function PeopleDirectory({ searchParams }: PeoplePageProps) {
         {/* The gold "+ Add Person" CTA mounts the shared UX-DR6 modal. */}
         <AddPersonModal tagOptions={tagOptions} />
       </header>
+      {/* Story 2.4: the toolbar composes the tags vocabulary at the app layer
+          ({id, name} rows — the zone wall: the toolbar never imports tags) and
+          the parsed filter state; the header count above is view.total, the
+          FILTERED total, so count and rows never disagree. */}
+      <DirectoryToolbar
+        filters={filters}
+        tags={summaries.map(({ id, name }) => ({ id, name }))}
+      />
       <DirectoryTable
         rows={view.rows}
         total={view.total}
         page={view.page}
         pageCount={view.pageCount}
         rangeText={directoryRangeText(view)}
+        filters={filters}
         tagPillsByTagId={tagPillsByTagId}
       />
     </>

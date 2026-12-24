@@ -3,9 +3,10 @@
 // Story 1.4 — the admin shell top bar (handoff "Global shell"): 64px
 // indigo-900 bar, wordmark "Logos" left → /dashboard, the 8 nav items
 // (active = white text + 4px gold underline, via usePathname + the pure
-// isActive matcher), and right: the presence-only search pill + the 40px
-// avatar. Client component because usePathname is; every color/geometry is a
-// token class (AD-12) — the single new hex lives in app/globals.css.
+// isActive matcher), and right: the search pill (a plain GET form to /people
+// from Story 2.4 on — no JS of its own) + the 40px avatar. Client component
+// because usePathname is; every color/geometry is a token class (AD-12) — the
+// single new hex lives in app/globals.css.
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { isActive, NAV_ITEMS } from './nav'
@@ -20,8 +21,11 @@ const ITEM_BASE_CLASS =
 const ITEM_ACTIVE_CLASS = `${ITEM_BASE_CLASS} border-gold font-semibold text-white`
 const ITEM_IDLE_CLASS = `${ITEM_BASE_CLASS} border-transparent text-indigo-200`
 const RIGHT_CLASS = 'ml-auto flex items-center gap-4'
-// Presence only (Story 2.4 owns behavior): a static field with no handler and
-// out of the tab order — prototype_graph.json records no pill interaction.
+// Story 2.4: the pill goes live as a plain GET form to /people (components/ui
+// imports no feature code — the form is dumb markup with `name="q"`; the
+// people feature parses the param). Enter submits; an empty submit lands on
+// the full register (the parse defaults empty q). The token class is frozen
+// (e2e/search-pill-css.spec.ts pins bg-search-pill in the built CSS).
 const PILL_CLASS =
   'h-9 w-52 rounded-control bg-search-pill px-3 text-sm text-white placeholder:text-indigo-200 focus:outline-none'
 const AVATAR_BASE_CLASS =
@@ -56,14 +60,15 @@ export function TopNav({ initials }: { initials: string | null }) {
           })}
         </nav>
         <div className={RIGHT_CLASS}>
-          <input
-            type="search"
-            placeholder="Search…"
-            aria-label="Search"
-            readOnly
-            tabIndex={-1}
-            className={PILL_CLASS}
-          />
+          <form action="/people" method="get">
+            <input
+              type="search"
+              name="q"
+              placeholder="Search…"
+              aria-label="Search"
+              className={PILL_CLASS}
+            />
+          </form>
           <span
             aria-hidden="true"
             className={`${AVATAR_BASE_CLASS} ${

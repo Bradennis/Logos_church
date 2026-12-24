@@ -93,14 +93,23 @@ describe('TopNav render', () => {
     expect(anchors.some((a) => a.tag.includes('border-gold'))).toBe(false)
   })
 
-  it('renders the search pill as a static, tab-skipped field on the pill token', () => {
-    const tag = render('/dashboard', null).match(/<input\b[^>]*>/)?.[0] ?? ''
+  it('renders the search pill as a GET form to /people (Story 2.4 flip)', () => {
+    // The Story 1.4 pin asserted a static, tab-skipped readOnly field; Story
+    // 2.4 flips the readOnly+tabindex half to interactive pins while the
+    // placeholder + token assertions stay (e2e/search-pill-css.spec.ts pins
+    // the built-CSS half of bg-search-pill).
+    const markup = render('/dashboard', null)
+    const form = markup.match(/<form\b[^>]*>/)?.[0] ?? ''
+    expect(form).toContain('action="/people"')
+    expect(form).toContain('method="get"')
+    const tag = markup.match(/<input\b[^>]*>/)?.[0] ?? ''
     expect(tag).toContain('placeholder="Search…"')
-    // renderToStaticMarkup keeps React's attribute casing (readOnly=""),
-    // which HTML parsing treats case-insensitively.
-    expect(tag).toContain('readOnly=""')
-    expect(tag).toContain('tabindex="-1"')
+    expect(tag).toContain('name="q"')
+    expect(tag).toContain('aria-label="Search"')
     expect(tag).toContain('bg-search-pill')
+    // The frozen static-field attributes are GONE: the pill is interactive.
+    expect(tag).not.toContain('readOnly')
+    expect(tag).not.toContain('tabindex')
   })
 
   it('renders the session initials in the avatar', () => {

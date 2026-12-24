@@ -222,26 +222,34 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup).not.toContain('New Visitor · Joined Dec 2026 ·')
   })
 
-  it('renders the en-dash range + server-side pagination links', async () => {
-    const markup = await renderDirectoryAsync()
+  it('renders the en-dash range + server-side pagination links carrying the filters (2.4 flip)', async () => {
+    // Story 2.4 flip: the old pins asserted bare ?page= hrefs; the hrefs now
+    // carry EVERY active filter param (buildDirectoryHref) and swap only page.
+    const markup = await renderDirectoryAsync({ q: 'osa' })
     expect(markup).toContain('1–2 of 2,384')
-    // Page 1: prev disabled, next a real ?page= link (server-side pagination).
+    // Page 1: prev disabled, next a real filter-carrying link. The rendered
+    // HTML escapes & inside attribute values (&amp;) — the pin reads the URL
+    // as the browser sees it.
     expect(markup).toContain('aria-disabled="true"')
-    expect(markup).toContain('href="/people?page=2"')
+    expect(markup).toContain('href="/people?q=osa&amp;page=2"')
     expect(markup).toContain('aria-label="Next page"')
+    // The parsed filters reached the query untouched (the shared state).
+    expect(holder.listPeoplePage).toHaveBeenCalledWith(CTX, { page: 1, filters: { q: 'osa' } })
   })
 
-  it('the middle page links BOTH ways: prev walks back, next walks forward', async () => {
+  it('the middle page links BOTH ways: prev walks back, next walks forward — filters ride', async () => {
     // The page≥2 branches — a prev href of page+1, or a next that never
     // disables, would ship with every gate green, so the hrefs are pinned
-    // exactly (2 of 3, with rows).
+    // exactly (2 of 3, with rows, q riding both).
     holder.listPeoplePage.mockResolvedValue(
       view({ total: 60, page: 2, pageCount: 3, range: { from: 26, to: 50 } }),
     )
-    const markup = await renderDirectoryAsync({ page: '2' })
-    expect(markup).toContain('href="/people?page=1"')
-    expect(markup).toContain('aria-label="Previous page"')
-    expect(markup).toContain('href="/people?page=3"')
+    const markup = await renderDirectoryAsync({ q: 'osa', page: '2' })
+    // Page 1 is the default — prev carries the filter WITHOUT a page param.
+    // Pinned as the anchor pair (the Status dropdown's "All" option shares
+    // the bare href, so the aria-label is what makes the pin exact).
+    expect(markup).toMatch(/href="\/people\?q=osa"[^>]*aria-label="Previous page"/)
+    expect(markup).toContain('href="/people?q=osa&amp;page=3"')
     expect(markup).toContain('aria-label="Next page"')
     expect(markup).toContain('26–50 of 60')
   })
@@ -250,14 +258,14 @@ describe('/people — the directory page (happy path)', () => {
     holder.listPeoplePage.mockResolvedValue(
       view({ total: 60, page: 3, pageCount: 3, range: { from: 51, to: 60 } }),
     )
-    const markup = await renderDirectoryAsync({ page: '3' })
-    // No next link exists: no "Next page" label, no ?page=4 href — the slot
+    const markup = await renderDirectoryAsync({ q: 'osa', page: '3' })
+    // No next link exists: no "Next page" label, no page=4 href — the slot
     // is the disabled span instead.
     expect(markup).not.toContain('aria-label="Next page"')
-    expect(markup).not.toContain('href="/people?page=4"')
+    expect(markup).not.toContain('/people?q=osa&amp;page=4')
     expect(markup).toContain('aria-disabled="true"')
-    // Prev still walks back (page 3 is not page 1).
-    expect(markup).toContain('href="/people?page=2"')
+    // Prev still walks back (page 3 is not page 1), filters riding.
+    expect(markup).toContain('href="/people?q=osa&amp;page=2"')
     expect(markup).toContain('aria-label="Previous page"')
   })
 
@@ -269,8 +277,9 @@ describe('/people — the directory page (happy path)', () => {
     expect(markup).toContain('No people on page 4 of 2')
     expect(markup).toContain('Page 4 of 2')
     expect(markup).not.toContain('<table')
-    // The garbage-free page param reached the query untouched.
-    expect(holder.listPeoplePage).toHaveBeenCalledWith(CTX, { page: 4 })
+    // The garbage-free page param reached the query untouched; with no filter
+    // params the parsed filter set is the empty object (2.4).
+    expect(holder.listPeoplePage).toHaveBeenCalledWith(CTX, { page: 4, filters: {} })
   })
 
   it('an empty directory invites the first member', async () => {
@@ -278,6 +287,56 @@ describe('/people — the directory page (happy path)', () => {
     const markup = await renderDirectoryAsync()
     expect(markup).toContain('No people yet')
     expect(markup).toContain('0 of 0')
+  })
+
+  it('a filtered set matching nobody renders the honest zero-state row + Clear (2.4)', async () => {
+    holder.listPeoplePage.mockResolvedValue(view({ rows: [], total: 0, pageCount: 1, range: null }))
+    const markup = await renderDirectoryAsync({ status: 'member' })
+    expect(markup).toContain('No members match these filters')
+    // The row's own Clear link (the toolbar's Clear shares /people, so the
+    // link TEXT is the exact pin).
+    expect(markup).toContain('Clear all filters')
+    // The register's first-member invitation stays reserved for the truly
+    // empty directory (the pin above); the filtered row replaces it here.
+    expect(markup).not.toContain('No people yet')
+  })
+})
+
+describe('/people — the filter toolbar + wiring (Story 2.4)', () => {
+  it('the toolbar mounts between header and table with the parsed filter state', async () => {
+    const markup = await renderDirectoryAsync({ q: 'osa' })
+    // The search form + the five pills render server-side…
+    expect(markup).toContain('Search people...')
+    expect(markup).toContain('>Members</a>')
+    expect(markup).toContain('>Tags ▾</summary>')
+    expect(markup).toContain('>Age ▾</button>')
+    expect(markup).toContain('>Joined ▾</summary>')
+    expect(markup).toContain('>Status ▾</summary>')
+    // …and Clear is a real link because q is active.
+    expect(markup).toContain('>Clear</a>')
+    // The table still renders below the toolbar.
+    expect(markup).toContain('<table')
+  })
+
+  it('every filter param reaches listPeoplePage as ONE parsed filter set', async () => {
+    const TAG_A = '507f1f77bcf86cd799439041'
+    const TAG_B = '507f1f77bcf86cd799439042'
+    await renderDirectoryAsync({
+      q: 'osa',
+      status: 'member',
+      tag: [TAG_A, TAG_B],
+      joined: '30d',
+      page: '2',
+    })
+    expect(holder.listPeoplePage).toHaveBeenCalledWith(CTX, {
+      page: 2,
+      filters: { q: 'osa', status: 'member', tagIds: [TAG_A, TAG_B], joined: '30d' },
+    })
+  })
+
+  it('garbage filter params default silently through the page (2.4 I/O row)', async () => {
+    await renderDirectoryAsync({ status: 'zzz', joined: 'nonsense', tag: 'notanid' })
+    expect(holder.listPeoplePage).toHaveBeenCalledWith(CTX, { page: 1, filters: {} })
   })
 })
 
