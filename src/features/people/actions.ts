@@ -43,6 +43,13 @@
 // PERSON_NOT_FOUND_REFUSAL for a malformed/missing/foreign id, and BOTH
 // revalidations (/people AND /people/<id>) outside the DB guard.
 //
+// Story 2.6 mounts the Notebook and adds `addNoteAction` (spec 2.6): the
+// composer's ONE audited append — the note doc through the factory's
+// append-only overload stamped `note.create` (before null, after carrying the
+// denormalized author + body + createdAt), the author denormalized from the
+// session (name → email → 'Staff user'), and revalidatePath('/people/<id>') —
+// the profile-only path — outside the DB guard.
+//
 // A 'use server' file may export ONLY async functions (plus types): the copy
 // constants live in schemas.ts and the duplicate copy in queries.ts, so the
 // exported surface stays legal.
@@ -61,8 +68,10 @@ import { RepositoryError } from '@/core/repositories'
 import { utcIso } from '@/core/time'
 import {
   ensureHouseholdsIndexesOnce,
+  ensureNotesIndexesOnce,
   ensurePeopleIndexesOnce,
   householdsRepository,
+  notesRepository,
   peopleRepository,
 } from './repository'
 import {
@@ -71,15 +80,18 @@ import {
   findHouseholdByNameKey,
 } from './queries'
 import {
+  ADD_NOTE_SESSION_REFUSAL,
   ADD_PERSON_SESSION_REFUSAL,
   ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
   ASSIGN_PERSON_TAGS_SESSION_REFUSAL,
+  NOTE_FALLBACK_AUTHOR_NAME,
   PERSON_NOT_FOUND_REFUSAL,
   canonicalEmail,
   canonicalHouseholdName,
   canonicalPhone,
   householdNameSchema,
   normalizeTagIdInputs,
+  noteSchema,
   personSchema,
   type PersonFieldErrors,
 } from './schemas'
@@ -458,4 +470,128 @@ export async function assignPersonTagsAction(
   revalidatePath('/people')
   revalidatePath(`/people/${objectId.toHexString()}`)
   return ok({ id: objectId.toHexString() })
+}
+
+/** The note save's result shape: success carries the new note's id. */
+export type AddNoteResult = ActionResult<{ id: string }>
+
+// The note save's twin refusal (spec 2.6): same guard contract — a MongoDB
+// failure at the pre-read/insert RESOLVES with this named non-field refusal;
+// the action never rejects on the directory DB.
+const ADD_NOTE_DB_REFUSAL =
+  'The directory database could not save the note — please try again.'
+
+/**
+ * The first non-blank candidate, trimmed — the denormalized author name (the
+ * spec's `name ?? email ?? 'Staff user'` chain, with blank-as-absent semantics:
+ * a whitespace-only name is absence, never a blank bold line).
+ */
+function denormalizedAuthorName(
+  name: string | null | undefined,
+  email: string | null | undefined,
+): string {
+  for (const candidate of [name, email]) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim()
+  }
+  return NOTE_FALLBACK_AUTHOR_NAME
+}
+
+/**
+ * The profile's Notebook save (Story 2.6 I/O matrix "Compose save"): the
+ * composer's ONE audited write — the note doc appended through the factory's
+ * append-only overload (insert/findById only), stamped `note.create` with
+ * before null and the after-snapshot carrying the denormalized author + body +
+ * createdAt. Same gate spine as the tag assign (2.5):
+ *   1. session fail-closed — named refusal, no write; the author denormalizes
+ *      from the session HERE (name → email → 'Staff user'; no users read
+ *      surface exists — the session carries both today);
+ *   2. the body shape gate — required/trimmed/non-empty/capped, the field
+ *      error rides the `body` key (the composer's only input);
+ *   3. the id shape gate — a malformed personId is the honest not-found
+ *      (PERSON_NOT_FOUND_REFUSAL), never a driver error;
+ *   4. Assembly context — AssemblyError becomes its named refusal;
+ *   5. the guarded write: a scoped pre-read (the factory's findById shape)
+ *      turns missing/foreign ids into the named not-found refusal BEFORE the
+ *      insert; the notes indexes ensure BEFORE mutate() (DDL never sits inside
+ *      a transaction); any DB failure resolves the named refusal — the promise
+ *      never rejects (the frozen ActionResult contract).
+ * Then revalidatePath('/people/<id>') OUTSIDE the guard — and ONLY that path:
+ * notes are a profile-only surface, the directory never shows them (Recorded
+ * Decision; the I/O matrix's "Directory untouched" row).
+ */
+export async function addNoteAction(
+  personId: string,
+  body: string,
+): Promise<AddNoteResult> {
+  // 1. Session fail-closed: the guard in proxy.ts gates the ROUTE, but a
+  //    Server Action is reachable with a stale/revoked cookie — the actor is
+  //    re-proven here, and no session means no write, named refusal.
+  const requestHeaders = await headers().catch(() => undefined)
+  if (requestHeaders === undefined) {
+    return err({ session: ADD_NOTE_SESSION_REFUSAL })
+  }
+  const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null)
+  const actor = session?.user?.id
+  if (typeof actor !== 'string' || actor.length === 0) {
+    return err({ session: ADD_NOTE_SESSION_REFUSAL })
+  }
+
+  // 2. The body gate: the composer's ONE input — required, trimmed, capped.
+  //    Blank is a refusal, never a silent no-op (an append-only timeline
+  //    cannot un-write an empty entry).
+  const parsed = noteSchema.safeParse({ body })
+  if (!parsed.success) {
+    return err({ body: parsed.error.issues[0]?.message ?? 'Note is required.' })
+  }
+
+  // 3. The id shape gate — malformed ids are the honest not-found here, never
+  //    a driver error (the 2.5 tag-assign precedent).
+  const objectId = objectIdFromHexString(personId)
+  if (objectId === null) return err({ server: PERSON_NOT_FOUND_REFUSAL })
+
+  // 4. Assembly scope — the context's string is the repository's mandatory
+  //    first arg; an unseeded Assembly is a named refusal, never a write.
+  let context
+  try {
+    context = await resolveAssemblyContext()
+  } catch (error) {
+    if (error instanceof AssemblyError) {
+      // The message already carries the seed command — honest and actionable.
+      return err({ assembly: error.message })
+    }
+    throw error
+  }
+
+  // 5. The guarded write: the scoped pre-read (the factory's findById shape)
+  //    turns missing/foreign person ids into the named not-found refusal
+  //    BEFORE the insert; the author denormalizes from the session; createdAt
+  //    = utcIso(); the notes indexes ensure OUTSIDE mutate() (DDL-illegal-in-
+  //    transaction). The factory's append-only overload stamps the single
+  //    `note.create` audit row (before null, after the stored snapshot).
+  let id: string
+  try {
+    await ensurePeopleIndexesOnce()
+    const repository = peopleRepository()
+    // The named not-found: missing OR another Assembly's id (the factory's
+    // {_id, assemblyId} scope makes them indistinguishable by design).
+    const existing = await repository.findById(context, personId)
+    if (existing === null) return err({ server: PERSON_NOT_FOUND_REFUSAL })
+    await ensureNotesIndexesOnce()
+    id = await notesRepository().insert(context, actor, 'note.create', {
+      personId: objectId,
+      body: parsed.data.body,
+      authorKind: 'staff',
+      authorName: denormalizedAuthorName(session?.user?.name, session?.user?.email),
+      authorId: actor,
+      createdAt: utcIso(),
+    })
+  } catch {
+    return err({ server: ADD_NOTE_DB_REFUSAL })
+  }
+  // Outside the guard: a revalidation failure is Next cache internals, not the
+  // directory DB — it must not masquerade as a save refusal. ONLY the profile
+  // revalidates: notes never surface in the directory (the I/O matrix's
+  // "Directory untouched" row).
+  revalidatePath(`/people/${objectId.toHexString()}`)
+  return ok({ id })
 }

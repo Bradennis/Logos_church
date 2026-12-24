@@ -20,7 +20,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssemblyContext } from '@/core/assembly'
 import { AssemblyError } from '@/core/assembly'
-import type { PersonProfileView } from '@/features/people/queries'
+import type { NoteView, PersonProfileView } from '@/features/people/queries'
 
 // The one Next-runtime hook the overlay's CTA reads (useFormStatus) — the
 // add-person-modal.test.tsx stub, so the directly-rendered overlay below has a
@@ -50,6 +50,8 @@ const holder = vi.hoisted(() => ({
   resolveAssemblyContext: vi.fn(),
   getPersonProfile: vi.fn(),
   listTagSummaries: vi.fn(),
+  // Story 2.6: the Notebook timeline read (the page's Promise.all third leg).
+  listNotesForPerson: vi.fn(),
 }))
 
 vi.mock('@/core/assembly', async (importOriginal) => {
@@ -59,7 +61,11 @@ vi.mock('@/core/assembly', async (importOriginal) => {
 
 vi.mock('@/features/people/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/people/queries')>()
-  return { ...actual, getPersonProfile: holder.getPersonProfile }
+  return {
+    ...actual,
+    getPersonProfile: holder.getPersonProfile,
+    listNotesForPerson: holder.listNotesForPerson,
+  }
 })
 
 vi.mock('@/features/tags/queries', async (importOriginal) => {
@@ -100,6 +106,23 @@ const PAGE_FILE = fileURLToPath(new URL('../app/(shell)/people/[id]/page.tsx', i
 const HEADER_FILE = fileURLToPath(
   new URL('../src/features/people/components/profile-header.tsx', import.meta.url),
 )
+
+// Story 2.6: the timeline's seed rows. createdAt values sit well past 24h
+// from the run clock, so formatNoteTime's "Mon D" arm is deterministic.
+const NOTE_NEW = '2026-11-12T09:00:00.000Z'
+const NOTE_OLD = '2026-11-03T09:00:00.000Z'
+
+function note(overrides: Partial<NoteView> = {}): NoteView {
+  return {
+    id: '507f1f77bcf86cd799439041',
+    personId: PERSON_ID,
+    body: 'Met re: baptism interest. Loves scripture.',
+    authorKind: 'staff',
+    authorName: 'Pastor Awuah',
+    createdAt: NOTE_NEW,
+    ...overrides,
+  }
+}
 
 function profile(overrides: Partial<PersonProfileView> = {}): PersonProfileView {
   return {
@@ -145,6 +168,9 @@ beforeEach(() => {
   holder.listTagSummaries.mockResolvedValue([
     { id: TAG_LIVE, name: 'Member', color: 'indigo-700' },
   ])
+  // Story 2.6: the zero-notes default — the honest-empty state (the frozen
+  // copy's zero-notes home); the timeline describe seeds rows per pin.
+  holder.listNotesForPerson.mockResolvedValue([])
 })
 
 describe('/people/[id] — the header card (screen-person-profile.png)', () => {
@@ -268,16 +294,21 @@ describe('/people/[id] — the stacked sections (honest-empty until their epics)
     expect(markup).not.toContain('Overview')
   })
 
-  it('renders + New note disabled-with-tooltip (Story 2.6 wires it; no story numbers in copy)', async () => {
+  it('renders + New note LIVE (Story 2.6 wires it; the disabled slot is gone)', async () => {
     const markup = await renderProfileAsync(PERSON_ID)
     // Element-span match: the label text sits AFTER the opening tag's '>', so
     // a single-tag regex can never reach it (the [^>]* trap).
     const buttons = markup.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
     const button = buttons.find((candidate) => candidate.includes('+ New note')) ?? ''
-    expect(button, 'the + New note slot exists').not.toBe('')
-    expect(button).toContain('disabled')
-    expect(button).toContain('title="Notes are not available yet"')
-    expect(button).toContain('aria-label="New note: Notes are not available yet"')
+    expect(button, 'the + New note trigger exists').not.toBe('')
+    // The flip of the 2.5 disabled-with-tooltip pin: no disabled ATTRIBUTE
+    // (the base class's `disabled:` prefix is chrome, not the attribute), no
+    // tooltip, no reason copy — the PNG's full-width primary, live.
+    expect(button).not.toContain('disabled=""')
+    expect(button).not.toContain('title=')
+    expect(button).not.toContain('Notes are not available yet')
+    expect(button).toContain('w-full')
+    expect(button).toContain('bg-indigo-700')
   })
 
   it('an empty vocabulary omits BOTH Add-tag triggers (no dead affordance)', async () => {
@@ -288,6 +319,99 @@ describe('/people/[id] — the stacked sections (honest-empty until their epics)
     // The Tags section stays honest: count 0 + the empty copy.
     expect(markup).toContain('Tags (0)')
     expect(markup).toContain('No tags yet')
+  })
+})
+
+describe('/people/[id] — the Notebook timeline (Story 2.6)', () => {
+  it('renders entries newest-first with the bold author line + right-aligned time + body', async () => {
+    holder.listNotesForPerson.mockResolvedValue([
+      note(),
+      note({
+        id: '507f1f77bcf86cd799439042',
+        authorName: 'Deacon Yeboah',
+        body: 'Check-in call after surgery.',
+        createdAt: NOTE_OLD,
+      }),
+    ])
+    const markup = await renderProfileAsync(PERSON_ID)
+    // The page renders what the read sent (the query owns the sort — pinned
+    // in queries.test.ts): the first list entry is the newer note.
+    const entries = markup.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toContain('Pastor Awuah')
+    expect(entries[0]).toContain('Nov 12')
+    expect(entries[0]).toContain('Met re: baptism interest. Loves scripture.')
+    expect(entries[1]).toContain('Deacon Yeboah')
+    expect(entries[1]).toContain('Nov 3')
+    expect(entries[1]).toContain('Check-in call after surgery.')
+    // Order: the newer body appears BEFORE the older one in the markup.
+    expect(markup.indexOf('Met re: baptism interest')).toBeLessThan(
+      markup.indexOf('Check-in call after surgery'),
+    )
+    // The author line is BOLD (the PNG's structure); the time sits right.
+    expect(entries[0]).toContain('font-bold')
+    // The notes read rode the context + the raw id.
+    expect(holder.listNotesForPerson).toHaveBeenCalledWith(CTX, PERSON_ID)
+  })
+
+  it('multi-line bodies survive the render — the whitespace-pre-wrap body keeps stored line breaks', async () => {
+    holder.listNotesForPerson.mockResolvedValue([
+      note({ body: 'Met re: baptism interest.\nScheduled prep for the Jan cohort.' }),
+    ])
+    const markup = await renderProfileAsync(PERSON_ID)
+    const entries = markup.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+    expect(entries).toHaveLength(1)
+    // The renderer preserves whitespace: the class rides the body, and the
+    // stored line break survives into the markup verbatim — a collapsing <p>
+    // would join the two lines into one run (the composer's rows=5 textarea
+    // invites exactly this input).
+    expect(entries[0]).toContain('whitespace-pre-wrap')
+    expect(entries[0]).toContain('Met re: baptism interest.\nScheduled prep for the Jan cohort.')
+  })
+
+  it('the newest entry carries the gold accent; older entries the line accent', async () => {
+    holder.listNotesForPerson.mockResolvedValue([
+      note(),
+      note({ id: '507f1f77bcf86cd799439042', createdAt: NOTE_OLD }),
+    ])
+    const markup = await renderProfileAsync(PERSON_ID)
+    const entries = markup.match(/<li\b[^>]*>[\s\S]*?<\/li>/g) ?? []
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toContain('border-gold')
+    expect(entries[0]).toContain('data-newest')
+    expect(entries[1]).toContain('border-line')
+    expect(entries[1]).not.toContain('data-newest')
+  })
+
+  it('a system-actor note renders the fixed System label, visibly distinct from the staff bold line', async () => {
+    holder.listNotesForPerson.mockResolvedValue([
+      note({
+        authorKind: 'system',
+        authorName: 'Should Never Render',
+        body: 'Walk-in recorded by the lobby kiosk.',
+      }),
+    ])
+    const markup = await renderProfileAsync(PERSON_ID)
+    expect(markup).toContain('>System<')
+    expect(markup).toContain('data-note-author="system"')
+    // The denormalized name of a system row never renders as an author.
+    expect(markup).not.toContain('Should Never Render')
+    // The time + body render as a staff note's would.
+    expect(markup).toContain('Nov 12')
+    expect(markup).toContain('Walk-in recorded by the lobby kiosk.')
+  })
+
+  it('zero notes renders the frozen honest copy (the ×4 count keeps holding)', async () => {
+    holder.listNotesForPerson.mockResolvedValue([])
+    const markup = await renderProfileAsync(PERSON_ID)
+    expect(markup).toContain('Nothing recorded yet')
+    // Groups/Contributions/Attendance + the Notebook zero-notes state: four.
+    expect(markup.match(/Nothing recorded yet/g)?.length).toBe(4)
+    // With notes present the Notebook's copy yields to the entries: three.
+    holder.listNotesForPerson.mockResolvedValue([note()])
+    const withNotes = await renderProfileAsync(PERSON_ID)
+    expect(withNotes.match(/Nothing recorded yet/g)?.length).toBe(3)
+    expect(withNotes).toContain('Pastor Awuah')
   })
 })
 

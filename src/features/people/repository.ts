@@ -35,8 +35,9 @@ import {
   createRepository,
   type CorrectableRepository,
   type RepositoryOptions,
+  type ScopedRepository,
 } from '@/core/repositories'
-import type { HouseholdDocument, PersonDocument } from './schemas'
+import type { HouseholdDocument, NoteDocument, PersonDocument } from './schemas'
 
 export const PEOPLE_COLLECTION = 'people'
 
@@ -167,4 +168,74 @@ export function peopleRepository(options: RepositoryOptions = {}): CorrectableRe
  */
 export function householdsRepository(options: RepositoryOptions = {}): CorrectableRepository<HouseholdDocument> {
   return createRepository<HouseholdDocument>(HOUSEHOLDS_COLLECTION, options)
+}
+
+// ── Notes (Story 2.6) ────────────────────────────────────────────────────────
+// FR-9's append-only Notes: `notes` IS in PROTECTED_COLLECTIONS (core/
+// repositories.ts — C-10's enumeration gap fill, pinned by its core test), so
+// the factory hands back the FROZEN append-only ScopedRepository (findById +
+// insert only, no update/delete key at the type or at runtime). Append-only is
+// STRUCTURAL here: no edit/delete affordance exists in the UI or schema because
+// the repository surface itself cannot express one. ZERO factory change.
+//
+// NOTES_INDEXES serves the ONE timeline read shape — {assemblyId, personId}
+// sorted createdAt:-1 — assemblyId first throughout (the spec's Always rule),
+// the newest-first sort riding the index's descending tail.
+
+export const NOTES_COLLECTION = 'notes'
+
+/** assemblyId first in every compound index (spec 2.1 Always, inherited). */
+export const NOTES_INDEXES: IndexDescription[] = [
+  // The profile's Notebook timeline: one Member's notes, newest first.
+  { key: { assemblyId: 1, personId: 1, createdAt: -1 }, name: 'assembly_personId_createdAt_desc' },
+]
+
+/**
+ * The `notes` collection. With no `client`, the process singleton from
+ * core/db (constructed on THIS first call — importing never connects); the
+ * `client` parameter is the DB-free test seam, mirroring peopleCollection.
+ */
+export function notesCollection(client?: MongoClient): Collection<NoteDocument> {
+  const db = client ? client.db() : getDb()
+  return db.collection<NoteDocument>(NOTES_COLLECTION)
+}
+
+/** Creates the notes indexes. Idempotent — safe on every call. */
+export async function ensureNotesIndexes(collection: Collection<NoteDocument>): Promise<void> {
+  await collection.createIndexes(NOTES_INDEXES)
+}
+
+// One ensure per client, memoized — the people/households pattern, verbatim in
+// intent: createIndexes is a DDL round-trip that must never repeat per read/
+// write nor sit inside a transaction. A failed ensure is dropped so the next
+// call retries; the awaiting caller still receives the rejection.
+const ensuredNoteClients = new WeakMap<MongoClient, Promise<void>>()
+
+/**
+ * ensureNotesIndexes, once per client. With no `client`, keyed by the process
+ * singleton from core/db (stable per process, so the DDL runs once per server
+ * instance). NEVER inside mutate() (DDL-illegal-in-transaction, audit.ts).
+ */
+export async function ensureNotesIndexesOnce(client?: MongoClient): Promise<void> {
+  const key = client ?? getMongoClient()
+  let pending = ensuredNoteClients.get(key)
+  if (pending === undefined) {
+    pending = ensureNotesIndexes(notesCollection(key))
+    ensuredNoteClients.set(key, pending)
+    pending.catch(() => {
+      ensuredNoteClients.delete(key)
+    })
+  }
+  await pending
+}
+
+/**
+ * The Assembly-scoped `notes` repository (Story 2.6): the factory's append-only
+ * overload — `notes` is in PROTECTED_COLLECTIONS, so this is the frozen
+ * ScopedRepository (findById + insert only). The story's ONLY note write
+ * surface is insert, stamped `note.create` through mutate(). `options.client`
+ * is the DB-free test seam.
+ */
+export function notesRepository(options: RepositoryOptions = {}): ScopedRepository<NoteDocument> {
+  return createRepository<NoteDocument>(NOTES_COLLECTION, options)
 }

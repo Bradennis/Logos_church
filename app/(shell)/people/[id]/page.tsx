@@ -25,11 +25,12 @@
 //     fallback — the explicit request-time marker keeping the Mongo reads
 //     out of the build prerender (the /tags page's pattern).
 //
-// The read (spec 2.5 Always): ONE Assembly-scoped person document
-// (getPersonProfile) + the live tag vocabulary, in parallel. A malformed,
-// missing or foreign-Assembly id renders the honest role="alert" not-found
-// card (the AssemblyError-card doctrine) — never a 500, never notFound() (no
-// precedent in the repo).
+// The read (spec 2.5 Always, extended by 2.6): ONE Assembly-scoped person
+// document (getPersonProfile) + the live tag vocabulary + the Notebook
+// timeline (listNotesForPerson — empty, never a throw, on a malformed id), in
+// parallel. A malformed, missing or foreign-Assembly id renders the honest
+// role="alert" not-found card (the AssemblyError-card doctrine) — never a 500,
+// never notFound() (no precedent in the repo).
 //
 // Recorded Decisions (spec 2.5 Design Notes) — the surfaces OMITTED below:
 //   - the tab strip (Overview/Attendance/Giving/Notebook/Files): ZERO
@@ -39,16 +40,19 @@
 //     dead-button ban) — omitted at their site in profile-header.tsx;
 //   - the Address row + right-column annotations: no field/semantics in the
 //     model — omitted at their site in profile-header.tsx;
-//   - Groups/Contributions/Attendance/Notebook data models: Epics 3/5/6 and
-//     Story 2.6 own that exactness — the sections render honest-empty.
+//   - Groups/Contributions/Attendance data models: Epics 3/5/6 own that
+//     exactness — those sections render honest-empty. The Notebook joined
+//     them with Story 2.6: the timeline read rides the same Promise.all and
+//     the section renders the notes timeline + its live + New note trigger.
 import { Suspense } from 'react'
 import { connection } from 'next/server'
-import { Button } from '@/components/ui/button'
 import { formatCount } from '@/components/ui/format-count'
 import { AssemblyError, resolveAssemblyContext } from '@/core/assembly'
+import { AddNoteTrigger } from '@/features/people/components/add-note-modal'
+import { NotesTimeline } from '@/features/people/components/notes-timeline'
 import { AddTagTrigger, ADD_TAG_TITLE_ID } from '@/features/people/components/add-tag-overlay'
 import { PeopleBackLink, ProfileHeader } from '@/features/people/components/profile-header'
-import { getPersonProfile, peopleBackHref } from '@/features/people/queries'
+import { getPersonProfile, listNotesForPerson, peopleBackHref } from '@/features/people/queries'
 import { listTagSummaries } from '@/features/tags/queries'
 // The chips/pills join is extracted PURE and exported from /people's page so
 // the wiring itself stays pinned in ONE place (people-page.test.ts); the app
@@ -74,14 +78,11 @@ const FALLBACK_TEXT_CLASS = 'text-base font-semibold text-ink-600'
 
 // The AC's honest-empty copy (epics.md Story 2.5): the sections say
 // "nothing recorded yet" until their epics' data exists — 5.5 asserts the
-// contributions exactness, 6.5 the attendance one; Groups waits on E3.
+// contributions exactness, 6.5 the attendance one; Groups waits on E3. The
+// Notebook section left this family with Story 2.6: its timeline renders the
+// same copy as the zero-notes state (the frozen string, kept verbatim).
 const HONEST_EMPTY_COPY = 'Nothing recorded yet'
 const HONEST_EMPTY_SECTIONS: readonly string[] = ['Groups', 'Contributions', 'Attendance']
-// + New note is a disabled-with-tooltip slot until Story 2.6 wires it (the
-// 2.8 bulk-bar pattern for unowned actions). The reason rides title AND the
-// accessible name (the directory toolbar's Age-pill precedent: AT often does
-// not expose title on disabled controls); no story numbers in user-facing text.
-const NOTE_DISABLED_REASON = 'Notes are not available yet'
 
 type PeopleProfilePageProps = {
   params: Promise<{ id: string }>
@@ -123,12 +124,15 @@ export async function PeopleProfile({ params, searchParams }: PeopleProfilePageP
     throw error
   }
 
-  // The scoped person read and the LIVE tag summaries in PARALLEL (both
-  // depend only on the context — the /people page parallelizes its two reads
-  // the same way).
-  const [profile, summaries] = await Promise.all([
+  // The scoped person read, the LIVE tag summaries and the Notebook timeline
+  // in PARALLEL (all three depend only on the context — the /people page
+  // parallelizes its two reads the same way). The notes read is empty-and-
+  // never-throwing on a malformed id, so the not-found card below still owns
+  // person-level failure.
+  const [profile, summaries, notes] = await Promise.all([
     getPersonProfile(context, id),
     listTagSummaries(context),
+    listNotesForPerson(context, id),
   ])
 
   if (profile === null) {
@@ -209,19 +213,16 @@ export async function PeopleProfile({ params, searchParams }: PeopleProfilePageP
           ))}
         </div>
 
+        {/* The Notebook (Story 2.6): the notes timeline (server component,
+            props-driven — newest-first, gold accent on the newest entry, the
+            frozen honest copy as its zero-notes state) + the live "+ New
+            note" trigger (the PNG's full-width primary) mounting the composer
+            on the shared primitive. The disabled slot 2.5 carried is gone. */}
         <section className={SECTION_CARD_CLASS}>
           <p className={SECTION_LABEL_CLASS}>Notebook</p>
-          <p className={SECTION_BODY_CLASS}>{HONEST_EMPTY_COPY}</p>
+          <NotesTimeline notes={notes} />
           <div className="mt-4">
-            <Button
-              variant="primary"
-              disabled
-              title={NOTE_DISABLED_REASON}
-              aria-label={`New note: ${NOTE_DISABLED_REASON}`}
-              className="w-full"
-            >
-              + New note
-            </Button>
+            <AddNoteTrigger personId={profile.person.id} />
           </div>
         </section>
       </div>

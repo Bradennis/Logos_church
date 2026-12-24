@@ -249,3 +249,83 @@ export const ASSIGN_PERSON_TAGS_SESSION_REFUSAL = 'Sign in as a staff user to as
  */
 export const PERSON_NOT_FOUND_REFUSAL =
   'That member no longer exists in this Assembly — the record may have been removed.'
+
+// ── Notes contract (Story 2.6) ───────────────────────────────────────────────
+// FR-9's append-only Notes: free text + author + time, nothing else (the PRD
+// glossary defines a Note as free text — no subject/title field; the PNG's
+// bold line carries the AUTHOR). The notes collection rides the factory's
+// PROTECTED_COLLECTIONS overload (insert/findById only), so the document
+// model below is the WHOLE vocabulary: no edit/delete field exists to model.
+//
+// The author is DENORMALIZED AT WRITE (no users read surface exists — the
+// session carries name + email today): authorKind/authorName/authorId ride the
+// note doc, and the audit after-snapshot carries it for free. The system arm
+// exists in storage TODAY (epic-2-context:29,56): authorKind 'system' renders
+// the fixed System label; its write path arrives via logCall (7.8) / walk-ins
+// (E5), while the audit actor stays the triggering staff id.
+export const NOTE_AUTHOR_KINDS = ['staff', 'system'] as const
+
+export type NoteAuthorKind = (typeof NOTE_AUTHOR_KINDS)[number]
+
+/** The fixed label a system-actor note's author line renders (Story 2.6 I/O matrix). */
+export const SYSTEM_NOTE_LABEL = 'System'
+
+/** The fallback author name when the session carries neither name nor email. */
+export const NOTE_FALLBACK_AUTHOR_NAME = 'Staff user'
+
+/**
+ * The body cap (Recorded Decision): unbounded free text is an abuse vector —
+ * the cap mirrors tagIds' 50 precedent and rides the body field-error channel.
+ */
+export const NOTE_BODY_CAP = 2000
+
+/**
+ * The composer's ONE input contract: required, trimmed, non-empty, capped —
+ * blank is a refusal, never a silent no-op (an append-only timeline cannot
+ * un-write an empty entry). The householdNameSchema precedent: required +
+ * trimmed + min(1), with the cap as the second refusal.
+ */
+export const noteSchema = z.object({
+  body: z
+    .string({ error: 'Note is required.' })
+    .trim()
+    .min(1, 'Note is required.')
+    .max(NOTE_BODY_CAP, `A note is at most ${NOTE_BODY_CAP} characters.`),
+})
+
+export type NoteInput = z.infer<typeof noteSchema>
+
+/** Per-field messages (AD-14 FieldErrors shape) — 'body' is the only input. */
+export type NoteFieldErrors = Partial<Record<keyof NoteInput, string>>
+
+/**
+ * The author denormalized onto the note at write time: the kind union, the
+ * display name as typed (trimmed — the session's name, then email, then the
+ * fallback), and the Staff User id when a human wrote it (the system arm's
+ * future writers leave it absent: their actor is the triggering staff id on
+ * the AUDIT row, never on the doc).
+ */
+export interface NoteAuthor {
+  authorKind: NoteAuthorKind
+  authorName: string
+  authorId?: string
+}
+
+/**
+ * A stored `notes` document (Story 2.6): `_id`/`assemblyId` come from the
+ * factory (force-injected, AD-4/AD-13); `personId` is the Member the note
+ * belongs to; `createdAt` is a UTC ISO instant (core/time's utcIso) — the
+ * timeline's newest-first sort key (UTC iso strings sort as strings, the
+ * joinedAt doctrine).
+ */
+export interface NoteDocument extends DomainDocument, NoteAuthor {
+  personId: ObjectId
+  body: string
+  /** UTC ISO (utcIso) — string-sortable, newest-first timeline sort. */
+  createdAt: string
+}
+
+// Story 2.6 — the note save's named session refusal (joins the copy-constants
+// pattern: named non-field refusals live beside the schema so the action and
+// its pins cannot disagree).
+export const ADD_NOTE_SESSION_REFUSAL = 'Sign in as a staff user to add a note.'

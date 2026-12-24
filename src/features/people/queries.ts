@@ -20,6 +20,11 @@
 // household join and the household-mates-excluding-self name-only chips — and
 // the pure peopleBackHref open-redirect guard every "< People" href rides.
 //
+// Story 2.6 adds the Notebook timeline's read half (spec 2.6 Code Map):
+// listNotesForPerson — ONE Assembly-scoped {assemblyId, personId} find sorted
+// createdAt:-1 (malformed ids → [], never a throw) — plus the pure
+// formatNoteTime UTC formatter (the formatJoinedMonYear precedent).
+//
 // Scoping doctrine: every read here is Assembly-scoped IN THE QUERY ITSELF —
 // the filter's first field is always the context's assemblyId, exactly the
 // factory's structural scope (a wrong-Assembly record is simply not found,
@@ -45,13 +50,17 @@ import {
   PERSON_STATUSES,
   statusLabel,
   type HouseholdDocument,
+  type NoteAuthorKind,
+  type NoteDocument,
   type PersonDocument,
   type PersonStatus,
 } from './schemas'
 import {
   ensureHouseholdsIndexesOnce,
+  ensureNotesIndexesOnce,
   ensurePeopleIndexesOnce,
   householdsCollection,
+  notesCollection,
   peopleCollection,
 } from './repository'
 
@@ -663,6 +672,59 @@ export async function getPersonProfile(
   return { person: toRow(doc, householdName), householdMates }
 }
 
+// ── The Notebook timeline read (Story 2.6) ───────────────────────────────────
+
+/**
+ * One timeline entry (Story 2.6): the note doc with ids stringified (AD-13).
+ * The author is denormalized on the doc (authorKind/authorName), so the row
+ * carries it for free — no users read surface exists (Recorded Decision).
+ */
+export interface NoteView {
+  id: string
+  personId: string
+  body: string
+  authorKind: NoteAuthorKind
+  authorName: string
+  /** UTC ISO (utcIso) — the formatter's source; newest-first sort key. */
+  createdAt: string
+}
+
+/**
+ * The ONE Assembly-scoped timeline read (spec 2.6 Always): {assemblyId,
+ * personId} sorted createdAt:-1 (newest first — the joinedAt doctrine: UTC iso
+ * strings sort as strings), riding the assemblyId-first NOTES_INDEXES. A
+ * malformed personId yields an EMPTY timeline, never a throw (the profile's
+ * honest not-found card owns person-level failure — the I/O matrix's
+ * "malformed personId → empty timeline, no 500" row). The notes indexes are
+ * ensured first (DDL never sits inside a transaction); no pagination in v1 —
+ * a person's notes are few and ALL render, newest-first (Recorded Decision).
+ */
+export async function listNotesForPerson(
+  ctx: AssemblyContext,
+  personId: string,
+  options: PeopleQueryOptions = {},
+): Promise<NoteView[]> {
+  const assemblyId = requireScopedAssemblyId(ctx)
+  // Malformed ids are empty HERE, not a RepositoryError: the timeline's
+  // honesty is an empty list, and the profile route's card owns the person.
+  const objectId = objectIdFromHexString(personId)
+  if (objectId === null) return []
+  await ensureNotesIndexesOnce(options.client)
+  const docs = await notesCollection(options.client)
+    .find({ assemblyId, personId: objectId })
+    .sort({ createdAt: -1 })
+    .toArray()
+  // ids stringified at the boundary (AD-13).
+  return docs.map((doc: NoteDocument) => ({
+    id: doc._id.toHexString(),
+    personId: doc.personId.toHexString(),
+    body: doc.body,
+    authorKind: doc.authorKind,
+    authorName: doc.authorName,
+    createdAt: doc.createdAt,
+  }))
+}
+
 // ── Pure range / pagination math (testable helpers) ─────────────────────────
 
 // The thousands separator lives in components/ui/format-count (Story 2.3's
@@ -706,6 +768,32 @@ export function formatJoinedMonYear(joinedAt: string): string {
   const date = new Date(joinedAt)
   if (Number.isNaN(date.getTime())) return '—'
   return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCFullYear()}`
+}
+
+const MINUTE_MS = 60_000
+const HOUR_MS = 3_600_000
+const DAY_MS = 86_400_000
+
+/**
+ * The timeline's time line (Story 2.6 Recorded Decision): a feature-local
+ * hand-rolled UTC formatter following formatJoinedMonYear's precedent (core
+ * owns no display formatter — 1.7; epic-2-context:39 bars new core
+ * primitives; Intl/toLocaleString stay banned): under 24h old → "Xm/Xh ago",
+ * at/over 24h → "Mon D" (no year — the PNG shows none), UTC accessors only.
+ * An unparseable instant renders "—" (the formatJoinedMonYear precedent); a
+ * FUTURE instant (clock skew) clamps to "0m ago" rather than a negative age.
+ * `now` is injectable for the pure boundary pins; default = render time.
+ */
+export function formatNoteTime(createdAt: string, now: Date = new Date()): string {
+  const date = new Date(createdAt)
+  if (Number.isNaN(date.getTime())) return '—'
+  const elapsed = Math.max(0, now.getTime() - date.getTime())
+  if (elapsed >= DAY_MS) {
+    return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCDate()}`
+  }
+  const hours = Math.floor(elapsed / HOUR_MS)
+  if (hours >= 1) return `${hours}h ago`
+  return `${Math.floor(elapsed / MINUTE_MS)}m ago`
 }
 
 /**

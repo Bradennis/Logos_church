@@ -9,7 +9,7 @@ import { ObjectId } from 'mongodb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssemblyContext } from '@/core/assembly'
 import { AssemblyError } from '@/core/assembly'
-import { HOUSEHOLDS_INDEXES, PEOPLE_INDEXES } from './repository'
+import { HOUSEHOLDS_INDEXES, NOTES_INDEXES, PEOPLE_INDEXES } from './repository'
 
 const ASSEMBLY_HEX = '507f1f77bcf86cd799439011'
 const STAFF_ID = '507f1f77bcf86cd799439033'
@@ -49,10 +49,24 @@ interface StoredHousehold {
   nameKey: string
 }
 
+/** Story 2.6: a stored note (the notes collection's rows). */
+interface StoredNote {
+  _id: ObjectId
+  assemblyId: ObjectId
+  personId: ObjectId
+  body: string
+  authorKind: 'staff' | 'system'
+  authorName: string
+  authorId?: string
+  createdAt: string
+}
+
 interface FakeWorld {
   client: import('mongodb').MongoClient
   people: StoredPerson[]
   households: StoredHousehold[]
+  /** Story 2.6: the notes store (the timeline's rows). */
+  notes: StoredNote[]
   auditRows: Array<Record<string, unknown>>
   indexSpecs: Array<{ collection: string; specs: unknown }>
   writeSessions: unknown[]
@@ -94,8 +108,14 @@ vi.mock('@/core/assembly', async (importOriginal) => {
 vi.mock('next/headers', () => ({ headers: holder.headers }))
 vi.mock('next/cache', () => ({ revalidatePath: holder.revalidatePath }))
 
-const { addPersonAction, assignHouseholdAction, assignPersonTagsAction } = await import('./actions')
 const {
+  addNoteAction,
+  addPersonAction,
+  assignHouseholdAction,
+  assignPersonTagsAction,
+} = await import('./actions')
+const {
+  ADD_NOTE_SESSION_REFUSAL,
   ADD_PERSON_SESSION_REFUSAL,
   ASSIGN_HOUSEHOLD_SESSION_REFUSAL,
   ASSIGN_PERSON_TAGS_SESSION_REFUSAL,
@@ -134,6 +154,10 @@ function fakeWorld(
     name: seed.name,
     nameKey: seed.nameKey,
   }))
+  // Story 2.6: the notes store on the SAME client — the explicit `notes`
+  // branch below routes it; WITHOUT the branch the default fall-through would
+  // silently push notes into the people fake (the spec's house rule).
+  const notes: StoredNote[] = []
   const auditRows: Array<Record<string, unknown>> = []
   const indexSpecs: Array<{ collection: string; specs: unknown }> = []
   const writeSessions: unknown[] = []
@@ -220,6 +244,44 @@ function fakeWorld(
             },
           }
         }
+        if (name === 'notes') {
+          return {
+            createIndexes: async (specs: unknown) => {
+              indexSpecs.push({ collection: name, specs })
+              // The ensure-failure knob (the audit.test.ts fakeMongo
+              // precedent): the attempt is recorded, then the DDL refuses.
+              if (knobs.createIndexesError !== undefined) {
+                throw knobs.createIndexesError
+              }
+            },
+            insertOne: async (doc: StoredNote, options: { session?: unknown }) => {
+              writeSessions.push(options.session)
+              notes.push(doc)
+              return { acknowledged: true }
+            },
+            // The append-only surface's findById shape (the factory's frozen
+            // ScopedRepository): exact {_id, assemblyId}, with the
+            // honest-throw discipline — an unhandled filter key refuses
+            // loudly instead of matching everything here.
+            findOne: async (filter: { _id?: ObjectId; assemblyId?: ObjectId }) => {
+              for (const key of Object.keys(filter)) {
+                if (key !== '_id' && key !== 'assemblyId') {
+                  throw new Error(
+                    `fakeWorld notes findOne received an unhandled filter key "${key}" — teach the fake.`,
+                  )
+                }
+              }
+              return (
+                notes.find(
+                  (doc) =>
+                    (filter._id === undefined || doc._id.equals(filter._id)) &&
+                    (filter.assemblyId === undefined ||
+                      doc.assemblyId.equals(filter.assemblyId)),
+                ) ?? null
+              )
+            },
+          }
+        }
         return {
           createIndexes: async (specs: unknown) => {
             indexSpecs.push({ collection: name, specs })
@@ -278,7 +340,7 @@ function fakeWorld(
     }),
   } as unknown as import('mongodb').MongoClient
 
-  return { client, people, households, auditRows, indexSpecs, writeSessions }
+  return { client, people, households, notes, auditRows, indexSpecs, writeSessions }
 }
 
 function formWith(fields: Record<string, string>): FormData {
@@ -1063,6 +1125,164 @@ describe('Story 2.5 — assignPersonTagsAction REPLACES tagIds through person.ta
       'The directory database could not complete the tag assignment — please try again.',
     )
     expect(holder.world!.people[0]?.tagIds).toBeUndefined()
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('Story 2.6 — addNoteAction appends to the notes timeline (note.create)', () => {
+  const PERSON = '507f1f77bcf86cd799439044'
+
+  it('the save appends ONE note.create row: before null, after carries author + body + createdAt; /people/<id> revalidates ONLY', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await addNoteAction(PERSON, '  Met re: baptism interest.  ')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.id).toMatch(/^[0-9a-f]{24}$/)
+
+    // The domain write: ONE note doc, trimmed body, staff author denormalized
+    // from the session (the default mock carries no name/email → the
+    // fallback), createdAt a UTC ISO instant, ids stringified in the audit.
+    expect(holder.world!.notes).toHaveLength(1)
+    const stored = holder.world!.notes[0]!
+    expect(stored.personId.toHexString()).toBe(PERSON)
+    expect(stored.body).toBe('Met re: baptism interest.')
+    expect(stored.authorKind).toBe('staff')
+    expect(stored.authorName).toBe('Staff user')
+    expect(stored.authorId).toBe(STAFF_ID)
+    expect(stored.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+
+    // The audit row: ONE note.create row, actor = the Staff User id, entity
+    // scoped to the notes collection, before null, after the stored snapshot.
+    expect(holder.world!.auditRows).toHaveLength(1)
+    const row = holder.world!.auditRows[0]!
+    expect(row['actor']).toBe(STAFF_ID)
+    expect(row['action']).toBe('note.create')
+    expect(row['entity']).toEqual({
+      collection: 'notes',
+      assemblyId: ASSEMBLY_HEX,
+      docId: result.data.id,
+    })
+    expect(row['before']).toBeNull()
+    const after = row['after'] as Record<string, unknown>
+    expect(after).toMatchObject({
+      personId: PERSON,
+      body: 'Met re: baptism interest.',
+      authorKind: 'staff',
+      authorName: 'Staff user',
+      authorId: STAFF_ID,
+    })
+    expect(after['createdAt']).toBe(stored.createdAt)
+    expect(after['_id']).toBe(result.data.id)
+    expect(after['assemblyId']).toBe(ASSEMBLY_HEX)
+
+    // Domain insert + audit insert rode ONE session (the transaction).
+    expect(holder.world!.writeSessions[0]).toBeDefined()
+    expect(holder.world!.writeSessions[1]).toBe(holder.world!.writeSessions[0])
+
+    // The story owns its ensures (the factory ensures nothing): the people
+    // pre-read and the notes timeline DDL, both outside mutate().
+    expect(
+      holder.world!.indexSpecs.find((entry) => entry.collection === 'notes')?.specs,
+    ).toBe(NOTES_INDEXES)
+
+    // ONLY the profile revalidates: notes never surface in the directory.
+    expect(holder.revalidatePath).toHaveBeenCalledTimes(1)
+    expect(holder.revalidatePath).toHaveBeenCalledWith(`/people/${PERSON}`)
+    expect(holder.revalidatePath).not.toHaveBeenCalledWith('/people')
+  })
+
+  it('the author denormalizes from the session: name first, then email, then the fallback', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    holder.getSession.mockResolvedValue({
+      user: { id: STAFF_ID, role: 'staff', name: '  Pastor Awuah ', email: 'p@x.com' },
+    })
+    await addNoteAction(PERSON, 'a')
+    expect(holder.world!.notes[0]?.authorName).toBe('Pastor Awuah')
+
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    holder.getSession.mockResolvedValue({
+      user: { id: STAFF_ID, role: 'staff', name: '   ', email: 'p@x.com' },
+    })
+    await addNoteAction(PERSON, 'a')
+    expect(holder.world!.notes[0]?.authorName).toBe('p@x.com')
+  })
+
+  it('an empty/whitespace body is a field refusal on body; an over-cap body rides the same channel', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    for (const body of ['', '   ']) {
+      const result = await addNoteAction(PERSON, body)
+      expect(result).toEqual({ ok: false, error: { body: 'Note is required.' } })
+    }
+    const overCap = await addNoteAction(PERSON, 'x'.repeat(2001))
+    expect(overCap.ok).toBe(false)
+    if (overCap.ok) return
+    expect('code' in overCap.error).toBe(false)
+    if ('code' in overCap.error) return
+    expect(overCap.error.body).toContain('2000')
+    // Nothing persisted, nothing audited, no revalidation on a refusal.
+    expect(holder.world!.notes).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('the note save fail-closes on a missing session, named and writeless', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    holder.getSession.mockResolvedValue(null)
+    const result = await addNoteAction(PERSON, 'a')
+    expect(result).toEqual({ ok: false, error: { session: ADD_NOTE_SESSION_REFUSAL } })
+    expect(holder.world!.notes).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('a missing or malformed person id is the named not-found refusal — no write, no revalidate', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const missing = await addNoteAction('507f1f77bcf86cd799439099', 'a')
+    expect(missing).toEqual({ ok: false, error: { server: PERSON_NOT_FOUND_REFUSAL } })
+    const malformed = await addNoteAction('notanid', 'a')
+    expect(malformed).toEqual({ ok: false, error: { server: PERSON_NOT_FOUND_REFUSAL } })
+    expect(holder.world!.notes).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it("matrix row \"Assembly unseeded\": the resolver's AssemblyError becomes a named refusal, no write", async () => {
+    holder.resolveAssemblyContext.mockRejectedValue(
+      new AssemblyError(
+        'ASSEMBLY_ID "X" does not match any assembly — seed one with `pnpm seed:assembly --name <name> --code <CODE>`.',
+      ),
+    )
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })])
+    const result = await addNoteAction(PERSON, 'a')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect(result.error.assembly).toContain('pnpm seed:assembly')
+    expect(holder.world!.notes).toHaveLength(0)
+    expect(holder.world!.auditRows).toHaveLength(0)
+    expect(holder.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('matrix row "DB failure": a Mongo failure resolves the named refusal — the promise never rejects', async () => {
+    holder.world = fakeWorld([seedPerson({ _id: new ObjectId(PERSON) })], {
+      createIndexesError: new Error('connection refused'),
+    })
+    const result = await addNoteAction(PERSON, 'a')
+    // The frozen ActionResult contract: RESOLVES with a named non-field
+    // refusal; a rejection here is the exact regression this pins.
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect('code' in result.error).toBe(false)
+    if ('code' in result.error) return
+    expect('server' in result.error).toBe(true)
+    // The action's named refusal copy (a 'use server' file exports only
+    // async functions + types, so the test pins the literal string).
+    expect(result.error.server).toBe(
+      'The directory database could not save the note — please try again.',
+    )
+    expect(holder.world!.notes).toHaveLength(0)
     expect(holder.world!.auditRows).toHaveLength(0)
     expect(holder.revalidatePath).not.toHaveBeenCalled()
   })
